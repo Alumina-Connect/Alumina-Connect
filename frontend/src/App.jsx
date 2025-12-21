@@ -1,23 +1,47 @@
 import React from "react";
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 
-import LoginPage from "./pages/login/login";
-import SignupPage from "./pages/login/signup";
-import Profile from "./pages/profile";
+import SignupPage from "./pages/login/SignupPage";
 import Dashboard from "./pages/dashboard/dashboard";
+import AlProfile from "./pages/profile/Alumniprofile";
+import StudentProfile from "./pages/profile/Studentprofile";
+import LoginPage from "./pages/login/LoginPage";
+// 1. Import your ProtectedRoute component
+import ProtectedRoute from "./components/ProtectedRoute"; 
 
 function App() {
   return (
     <Router>
       <Routes>
+        {/* Default route goes to Login */}
         <Route path="/" element={<LoginPage />} />
+        
+        {/* Specific Login Route */}
         <Route path="/login" element={<LoginPage />} />
+        
+        {/* Signup Route */}
         <Route path="/signup" element={<SignupPage />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/dashboard" element={<Dashboard />} />
+        
+        {/* Protected Routes */}
+        <Route 
+          path="/dashboard" 
+          element={ <ProtectedRoute> <Dashboard /> </ProtectedRoute> } 
+        />
+        <Route 
+          path="/alumni-profile" 
+          element={ <ProtectedRoute> <AlProfile /> </ProtectedRoute> } 
+        />
+        <Route 
+          path="/alumni-profile" 
+          element={ <ProtectedRoute> <AlProfile /> </ProtectedRoute> } 
+        />
+        <Route 
+          path="/student-profile" 
+          element={ <ProtectedRoute> <StudentProfile /> </ProtectedRoute> } 
+        />
+        {/* ... other protected routes ... */}
       </Routes>
     </Router>
   );
 }
-
 export default App;
