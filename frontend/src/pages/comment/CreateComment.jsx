@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { saveComment } from "../../firebase/data";
-import { useParams } from "react-router-dom";
+import { useParams, useLocation } from "react-router-dom";
 
 export default function CreateComment() {
   const { postId } = useParams();
+  const location = useLocation();
+  const { parentCommentId, rootCommentId } = location.state || {};
 
   const [formData, setFormData] = useState({
     authorId: "",
@@ -16,8 +18,7 @@ export default function CreateComment() {
   });
 
   if (!postId) {
-    console.error("postId missing");
-    return;
+    return <p>Invalid post.</p>;
   }
 
   const handleChange = (e) => {
@@ -36,6 +37,9 @@ export default function CreateComment() {
     const commentPayload = {
       commentId,
       postId,
+
+      parentCommentId: parentCommentId || null,
+      rootCommentId: rootCommentId || null,
 
       authorId: formData.authorId,
       authorRole: formData.authorRole,

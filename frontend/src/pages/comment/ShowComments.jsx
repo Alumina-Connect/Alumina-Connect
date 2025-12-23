@@ -1,6 +1,26 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { fetchCommentsForPost } from "../../firebase/data";
+import CommentItem from "./CommentItem";
+
+const buildCommentTree = (comments) => {
+  const map = {};
+  const roots = [];
+
+  comments.forEach((c) => {
+    map[c.commentId] = { ...c, replies: [] };
+  });
+
+  comments.forEach((c) => {
+    if (c.parentCommentId) {
+      map[c.parentCommentId]?.replies.push(map[c.commentId]);
+    } else {
+      roots.push(map[c.commentId]);
+    }
+  });
+
+  return roots;
+};
 
 export default function ShowComments() {
   const { postId } = useParams();
@@ -37,37 +57,27 @@ export default function ShowComments() {
   if (error) {
     return <p>{error}</p>;
   }
+const tree = buildCommentTree(comments);
 
   return (
     <div style={{ maxWidth: "700px", margin: "auto" }}>
       <h2>Comments</h2>
 
-      <Link to={`/posts/${postId}/comment`}>
+      <Link to={`/posts/${postId}/create-comment`}>
         ➕ Add Comment
       </Link>
 
       <hr />
 
-      {comments.length === 0 ? (
+      {tree.length === 0 ? (
         <p>No comments yet.</p>
       ) : (
-        comments.map((comment) => (
-          <div
+        tree.map((comment) => (
+          <CommentItem
             key={comment.commentId}
-            style={{
-              border: "1px solid #ddd",
-              padding: "12px",
-              marginBottom: "12px",
-              borderRadius: "6px",
-            }}
-          >
-            <p><strong>{comment.authorName}</strong> ({comment.authorRole})</p>
-            <p>{comment.content}</p>
-
-            <small>
-              👍 {comment.upvotes} | 👎 {comment.downvotes}
-            </small>
-          </div>
+            comment={comment}
+            postId={postId}
+          />
         ))
       )}
     </div>
