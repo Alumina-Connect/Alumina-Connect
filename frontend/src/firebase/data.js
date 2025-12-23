@@ -2,20 +2,19 @@ import {
   collection,
   getDocs,
   doc,
-  updateDoc,
-  increment,
-  query, 
+  setDoc,
+  getDoc,
+  query,
   where,
-  setDoc, 
-  getDoc
+  orderBy,
+  runTransaction
 } from "firebase/firestore";
-
 import { db } from "./config";
 
-// CREATE / UPDATE post
+// --- POSTS ---
+
 export const savePost = async (postId, postData) => {
   const postRef = doc(db, "posts", postId);
-
   return setDoc(
     postRef,
     {
@@ -26,46 +25,75 @@ export const savePost = async (postId, postData) => {
   );
 };
 
-// READ post
-export const fetchPost = async (postId) => {
-  const postRef = doc(db, "posts", postId);
-  const postSnap = await getDoc(postRef);
-
-  if (!postSnap.exists()) {
-    throw new Error("Post not found");
-  }
-
-  return postSnap.data();
-};
-
-// READ all posts
-export const fetchAllPosts = async () => {
+export const fetchPostsForDashboard = async (collegeName, educationTrack) => {
   const postsRef = collection(db, "posts");
-  const snapshot = await getDocs(postsRef);
+  // We fetch by time, then filter in JS to avoid complex index requirements
+  const q = query(postsRef, orderBy("createdAt", "desc")); 
+  
+  const snapshot = await getDocs(q);
+  const allPosts = snapshot.docs.map((docSnap) => docSnap.data());
 
-  return snapshot.docs.map((docSnap) => docSnap.data());
+  return allPosts.filter(post => 
+    post.authorCollege === collegeName && 
+    post.educationTrack === educationTrack
+  );
 };
 
-// UPVOTE
-export const upvotePost = async (postId) => {
+export const togglePostVote = async (postId, userId, type) => {
   const postRef = doc(db, "posts", postId);
-  return updateDoc(postRef, {
-    upvotes: increment(1),
+
+  await runTransaction(db, async (transaction) => {
+    const postDoc = await transaction.get(postRef);
+    if (!postDoc.exists()) throw "Post does not exist!";
+
+    const data = postDoc.data();
+    const upvotedBy = data.upvotedBy || [];
+    const downvotedBy = data.downvotedBy || [];
+    
+    let newUpvotes = data.upvotes || 0;
+    let newDownvotes = data.downvotes || 0;
+    let newUpvotedBy = [...upvotedBy];
+    let newDownvotedBy = [...downvotedBy];
+
+    if (type === 'up') {
+      if (newUpvotedBy.includes(userId)) {
+        newUpvotes--;
+        newUpvotedBy = newUpvotedBy.filter(id => id !== userId);
+      } else {
+        newUpvotes++;
+        newUpvotedBy.push(userId);
+        if (newDownvotedBy.includes(userId)) {
+          newDownvotes--;
+          newDownvotedBy = newDownvotedBy.filter(id => id !== userId);
+        }
+      }
+    } else if (type === 'down') {
+      if (newDownvotedBy.includes(userId)) {
+        newDownvotes--;
+        newDownvotedBy = newDownvotedBy.filter(id => id !== userId);
+      } else {
+        newDownvotes++;
+        newDownvotedBy.push(userId);
+        if (newUpvotedBy.includes(userId)) {
+          newUpvotes--;
+          newUpvotedBy = newUpvotedBy.filter(id => id !== userId);
+        }
+      }
+    }
+
+    transaction.update(postRef, {
+      upvotes: newUpvotes,
+      downvotes: newDownvotes,
+      upvotedBy: newUpvotedBy,
+      downvotedBy: newDownvotedBy
+    });
   });
 };
 
-// DOWNVOTE
-export const downvotePost = async (postId) => {
-  const postRef = doc(db, "posts", postId);
-  return updateDoc(postRef, {
-    downvotes: increment(1),
-  });
-};
+// --- COMMENTS ---
 
-// Create/Update comment
 export const saveComment = async (commentId, commentData) => {
   const commentRef = doc(db, "comments", commentId);
-
   return setDoc(
     commentRef,
     {
@@ -76,30 +104,64 @@ export const saveComment = async (commentId, commentData) => {
   );
 };
 
-// Fetch comments for a post
 export const fetchCommentsForPost = async (postId) => {
+  // FIXED: Removed 'orderBy' to prevent "Missing Index" error.
+  // We will sort in the UI component instead.
   const q = query(
     collection(db, "comments"),
     where("postId", "==", postId)
   );
-
   const snapshot = await getDocs(q);
   return snapshot.docs.map((doc) => doc.data());
 };
 
-
-// Upvote comment
-export const upvoteComment = async (commentId) => {
+export const toggleCommentVote = async (commentId, userId, type) => {
   const commentRef = doc(db, "comments", commentId);
-  return updateDoc(commentRef, {
-    upvotes: increment(1),
-  });
-};
 
-// Downvote comment
-export const downvoteComment = async (commentId) => {
-  const commentRef = doc(db, "comments", commentId);
-  return updateDoc(commentRef, {
-    downvotes: increment(1),
+  await runTransaction(db, async (transaction) => {
+    const commentDoc = await transaction.get(commentRef);
+    if (!commentDoc.exists()) throw "Comment does not exist!";
+
+    const data = commentDoc.data();
+    const upvotedBy = data.upvotedBy || [];
+    const downvotedBy = data.downvotedBy || [];
+    
+    let newUpvotes = data.upvotes || 0;
+    let newDownvotes = data.downvotes || 0;
+    let newUpvotedBy = [...upvotedBy];
+    let newDownvotedBy = [...downvotedBy];
+
+    if (type === 'up') {
+      if (newUpvotedBy.includes(userId)) {
+        newUpvotes--;
+        newUpvotedBy = newUpvotedBy.filter(id => id !== userId);
+      } else {
+        newUpvotes++;
+        newUpvotedBy.push(userId);
+        if (newDownvotedBy.includes(userId)) {
+          newDownvotes--;
+          newDownvotedBy = newDownvotedBy.filter(id => id !== userId);
+        }
+      }
+    } else if (type === 'down') {
+      if (newDownvotedBy.includes(userId)) {
+        newDownvotes--;
+        newDownvotedBy = newDownvotedBy.filter(id => id !== userId);
+      } else {
+        newDownvotes++;
+        newDownvotedBy.push(userId);
+        if (newUpvotedBy.includes(userId)) {
+          newUpvotes--;
+          newUpvotedBy = newUpvotedBy.filter(id => id !== userId);
+        }
+      }
+    }
+
+    transaction.update(commentRef, {
+      upvotes: newUpvotes,
+      downvotes: newDownvotes,
+      upvotedBy: newUpvotedBy,
+      downvotedBy: newDownvotedBy
+    });
   });
 };

@@ -1,221 +1,177 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { savePost } from "../../firebase/data";
-import { upvotePost, downvotePost } from "../../firebase/data";
+import { auth, userDetails } from "../../firebase/auth";
+import { useNavigate } from "react-router-dom";
+import { ArrowLeft, PenLine } from "lucide-react";
 
 export default function CreatePost() {
+  const navigate = useNavigate();
+  const [isLoading, setIsLoading] = useState(true);
+  const [currentUser, setCurrentUser] = useState(null);
+
   const [formData, setFormData] = useState({
-    authorId: "",
-    authorRole: "",
-    authorName: "",
-    authorCollege: "",
     title: "",
     content: "",
     category: "",
     tags: "",
-    approved: false,
-    flagged: false,
   });
 
+  useEffect(() => {
+    const fetchUser = async () => {
+      const user = auth.currentUser;
+      if (!user) { navigate("/login"); return; }
+      
+      const profile = await userDetails(user.uid);
+      if (profile.role !== "alumni") {
+        alert("Only Alumni can create posts!");
+        navigate("/dashboard");
+        return;
+      }
+
+      setCurrentUser({ ...profile, uid: user.uid });
+      setIsLoading(false);
+    };
+    fetchUser();
+  }, [navigate]);
+
   const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
-    }));
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if(!currentUser) return;
 
-    const postId = crypto.randomUUID(); // Firestore doc ID
+    const postId = crypto.randomUUID();
 
     const postPayload = {
       postId,
-      authorId: formData.authorId,
-      authorRole: formData.authorRole,
-      authorName: formData.authorName,
-      authorCollege: formData.authorCollege,
+      authorId: currentUser.uid,
+      authorRole: currentUser.role,
+      authorName: currentUser.fullName,
+      authorCollege: currentUser.collegeName,
+      educationTrack: currentUser.educationTrack,
       title: formData.title,
       content: formData.content,
       category: formData.category,
-      tags: formData.tags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean),
+      tags: formData.tags.split(",").map((t) => t.trim()).filter(Boolean),
       upvotes: 0,
       downvotes: 0,
       commentCount: 0,
-      approved: formData.approved,
-      flagged: formData.flagged,
+      approved: true,
+      flagged: false,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
     try {
       await savePost(postId, postPayload);
-      console.log("Post saved successfully");
-
-      // Optional: reset form
-      setFormData({
-        authorId: "",
-        authorRole: "",
-        authorName: "",
-        authorCollege: "",
-        title: "",
-        content: "",
-        category: "",
-        tags: "",
-        approved: false,
-        flagged: false,
-      });
+      navigate("/dashboard");
     } catch (error) {
-      console.error("Error saving post:", error);
+      console.error(error);
+      alert("Failed to create post");
     }
   };
 
+  if (isLoading) return <div className="min-h-screen bg-brand-black flex items-center justify-center text-brand-green">Loading...</div>;
+
   return (
-    <div style={{ maxWidth: "700px", margin: "auto" }}>
-      <h2>Create Post</h2>
+    <div className="min-h-screen bg-brand-black text-brand-text font-sans p-6 flex justify-center">
+      <div className="w-full max-w-2xl">
+         
+         {/* Navigation */}
+         <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-brand-muted hover:text-white mb-6 transition-colors">
+            <ArrowLeft size={18} /> Back to Dashboard
+         </button>
 
-      <form onSubmit={handleSubmit}>
-        <fieldset>
-          <legend>Author Details</legend>
+         <div className="bg-brand-card border border-brand-border rounded-2xl p-8 shadow-2xl">
+            <div className="flex items-center gap-3 mb-6">
+               <div className="w-10 h-10 rounded-full bg-brand-green/10 flex items-center justify-center text-brand-green">
+                  <PenLine size={20} />
+               </div>
+               <h2 className="text-2xl font-bold text-white">Create New Post</h2>
+            </div>
 
-          <input
-            type="text"
-            name="authorId"
-            placeholder="Author UID"
-            value={formData.authorId}
-            onChange={handleChange}
-            required
-          />
+            {/* Author Badge */}
+            <div className="bg-brand-dark border border-brand-border rounded-lg p-3 mb-6 flex items-center gap-3">
+               <div className="w-8 h-8 rounded-full bg-brand-border flex items-center justify-center font-bold text-xs text-brand-muted">
+                  {currentUser.fullName[0]}
+               </div>
+               <div>
+                  <p className="text-sm font-bold text-white">{currentUser.fullName}</p>
+                  <p className="text-xs text-brand-muted">Posting as Alumni • {currentUser.collegeName}</p>
+               </div>
+            </div>
 
-          <br />
-          <br />
+            <form onSubmit={handleSubmit} className="space-y-5">
+               <div>
+                  <label className="block text-xs font-bold text-brand-muted uppercase tracking-wider mb-2">Title</label>
+                  <input
+                    type="text"
+                    name="title"
+                    placeholder="What's on your mind?"
+                    className="w-full bg-brand-black border border-brand-border rounded-xl p-4 text-white placeholder-brand-muted/50 focus:border-brand-green focus:outline-none transition-colors"
+                    value={formData.title}
+                    onChange={handleChange}
+                    required
+                  />
+               </div>
 
-          <select
-            name="authorRole"
-            value={formData.authorRole}
-            onChange={handleChange}
-            required
-          >
-            <option value="">Select Role</option>
-            <option value="student">Student</option>
-            <option value="alumni">Alumni</option>
-          </select>
+               <div>
+                  <label className="block text-xs font-bold text-brand-muted uppercase tracking-wider mb-2">Category</label>
+                  <div className="relative">
+                    <select
+                      name="category"
+                      className="w-full bg-brand-black border border-brand-border rounded-xl p-4 text-white appearance-none focus:border-brand-green focus:outline-none transition-colors cursor-pointer"
+                      value={formData.category}
+                      onChange={handleChange}
+                      required
+                    >
+                      <option value="">Select a Topic</option>
+                      <option value="placements">Placements</option>
+                      <option value="internships">Internships</option>
+                      <option value="higher_studies">Higher Studies</option>
+                      <option value="mistakes">Mistakes to Avoid</option>
+                    </select>
+                    <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-brand-muted">▼</div>
+                  </div>
+               </div>
 
-          <br />
-          <br />
+               <div>
+                  <label className="block text-xs font-bold text-brand-muted uppercase tracking-wider mb-2">Content</label>
+                  <textarea
+                    name="content"
+                    rows="6"
+                    placeholder="Share your experience, advice, or questions..."
+                    className="w-full bg-brand-black border border-brand-border rounded-xl p-4 text-white placeholder-brand-muted/50 focus:border-brand-green focus:outline-none transition-colors resize-none"
+                    value={formData.content}
+                    onChange={handleChange}
+                    required
+                  />
+               </div>
 
-          <input
-            type="text"
-            name="authorName"
-            placeholder="Author Name"
-            value={formData.authorName}
-            onChange={handleChange}
-            required
-          />
+               <div>
+                  <label className="block text-xs font-bold text-brand-muted uppercase tracking-wider mb-2">Tags</label>
+                  <input
+                    type="text"
+                    name="tags"
+                    placeholder="e.g. Interview, Resume, Tips (comma separated)"
+                    className="w-full bg-brand-black border border-brand-border rounded-xl p-4 text-white placeholder-brand-muted/50 focus:border-brand-green focus:outline-none transition-colors"
+                    value={formData.tags}
+                    onChange={handleChange}
+                  />
+               </div>
 
-          <br />
-          <br />
-
-          <input
-            type="text"
-            name="authorCollege"
-            placeholder="College"
-            value={formData.authorCollege}
-            onChange={handleChange}
-            required
-          />
-        </fieldset>
-
-        <br />
-
-        <fieldset>
-          <legend>Post Content</legend>
-
-          <input
-            type="text"
-            name="title"
-            placeholder="Post Title"
-            value={formData.title}
-            onChange={handleChange}
-            required
-          />
-
-          <br />
-          <br />
-
-          <select
-            name="category"
-            value={formData.category}
-            onChange={handleChange}
-            required
-          >
-            <option value="">Select Category</option>
-            <option value="placements">Placements</option>
-            <option value="guidance">Guidance</option>
-            <option value="mistakes">Mistakes</option>
-            <option value="internships">Internships</option>
-          </select>
-
-          <br />
-          <br />
-
-          <textarea
-            name="content"
-            placeholder="Write your post..."
-            rows="8"
-            value={formData.content}
-            onChange={handleChange}
-            required
-          />
-
-          <br />
-          <br />
-
-          <input
-            type="text"
-            name="tags"
-            placeholder="Tags (comma separated)"
-            value={formData.tags}
-            onChange={handleChange}
-          />
-        </fieldset>
-
-        <br />
-
-        <fieldset>
-          <legend>Moderation</legend>
-
-          <label>
-            <input
-              type="checkbox"
-              name="approved"
-              checked={formData.approved}
-              onChange={handleChange}
-            />
-            Approved
-          </label>
-
-          <br />
-          <br />
-
-          <label>
-            <input
-              type="checkbox"
-              name="flagged"
-              checked={formData.flagged}
-              onChange={handleChange}
-            />
-            Flagged
-          </label>
-        </fieldset>
-
-        <br />
-
-        <button type="submit">Submit Post</button>
-      </form>
+               <button 
+                  type="submit"
+                  className="w-full bg-brand-green text-brand-black font-bold py-4 rounded-xl hover:bg-emerald-400 transition-colors shadow-lg shadow-brand-green/20 mt-4"
+               >
+                  Publish Post
+               </button>
+            </form>
+         </div>
+      </div>
     </div>
   );
 }

@@ -30,35 +30,26 @@ function App() {
           path="/dashboard"
           element={
             <ProtectedRoute>
-              {" "}
-              <Dashboard />{" "}
+              <Dashboard />
             </ProtectedRoute>
           }
         />
+        
+        [cite_start]{/* REMOVED DUPLICATE /alumni-profile ROUTE [cite: 26, 27] */}
         <Route
           path="/alumni-profile"
           element={
             <ProtectedRoute>
-              {" "}
-              <AlProfile />{" "}
+              <AlProfile />
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/alumni-profile"
-          element={
-            <ProtectedRoute>
-              {" "}
-              <AlProfile />{" "}
-            </ProtectedRoute>
-          }
-        />
+        
         <Route
           path="/student-profile"
           element={
             <ProtectedRoute>
-              {" "}
-              <StudentProfile />{" "}
+              <StudentProfile />
             </ProtectedRoute>
           }
         />
@@ -67,27 +58,22 @@ function App() {
           path="/create-post"
           element={
             <ProtectedRoute>
-              {" "}
-              <CreatePost />{" "}
+              <CreatePost />
             </ProtectedRoute>
           }
         />
-
-        {/* <Route
-          path="/show-posts"
-          element={ <ProtectedRoute> <ShowPosts /> </ProtectedRoute> }
-        /> */}
 
         <Route
           path="/posts/:postId/create-comment"
           element={
             <ProtectedRoute>
-              {" "}
-              <CreateComment />{" "}
+              <CreateComment />
             </ProtectedRoute>
           }
         />
 
+        {/* This route is optional now since we view comments inside the Dashboard, 
+            [cite_start]but it is good to keep for direct linking if needed. [cite: 31] */}
         <Route
           path="/posts/:postId/comments"
           element={

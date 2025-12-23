@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
-import "./Alumniprofile.css";
+import "./Alumniprofile.css"; // Using same CSS as Alumni
 import { auth, saveUserProfile } from "../../firebase/auth";
 
 const baseColleges = [
@@ -18,7 +18,8 @@ const baseColleges = [
 export default function StudentProfile() {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const role = "student";
+  // We can default to "student", but allow override if passed via state
+  const role = state?.userType || "student"; 
 
   const [errors, setErrors] = useState({});
   const [colleges, setColleges] = useState(baseColleges);
@@ -53,6 +54,7 @@ export default function StudentProfile() {
     } else if (name === "graduationYear") {
       setForm((prev) => ({ ...prev, [name]: yearOnly(value) }));
     } else if (name === "currentYear") {
+      // Allow only 1 digit for current year (e.g., 1, 2, 3, 4)
       setForm((prev) => ({ ...prev, [name]: value.replace(/\D/g, "").slice(0, 1) }));
     } else if (name === "phone") {
       setForm((prev) => ({ ...prev, [name]: phoneOnly(value) }));
@@ -75,8 +77,11 @@ export default function StudentProfile() {
 
     if (!form.fullName.trim()) e.fullName = "Required";
     if (form.phone.length !== 10) e.phone = "Enter valid 10-digit number";
+    
+    // College validation
     if ((!form.collegeName || !form.collegeName.trim()) && !customCollege.trim())
       e.collegeName = "Required";
+      
     if (!form.collegeLocation.trim()) e.collegeLocation = "Required";
     if (!form.branch.trim()) e.branch = "Required";
     if (!form.currentYear) e.currentYear = "Enter your current year";
@@ -89,8 +94,10 @@ export default function StudentProfile() {
     const grad = Number(form.graduationYear);
     if (form.graduationYear.length !== 4 || isNaN(grad)) {
       e.graduationYear = "Enter 4-digit year";
-    } else if (grad <= currentYearNow - 6 || grad >= currentYearNow + 7) {
-      e.graduationYear = `Year must be between ${currentYearNow - 6} and ${currentYearNow + 6}`;
+    } 
+    // Relaxed validation slightly to allow recent grads or future grads
+    else if (grad <= currentYearNow - 7 || grad >= currentYearNow + 7) {
+      e.graduationYear = `Year seems invalid`; 
     }
 
     setErrors(e);
@@ -101,23 +108,26 @@ export default function StudentProfile() {
     e.preventDefault();
     if (!validate()) return;
 
-    const user = auth.currentUser;
-    if (!user) {
-      alert("You are not logged in");
-      return;
-    }
-
     setIsLoading(true);
+
     try {
+      const user = auth.currentUser;
+      if (!user) {
+        throw new Error("You are not logged in. Please sign in again.");
+      }
+
       let finalCollegeName = form.collegeName;
       if (showCustomCollege && customCollege.trim()) {
         finalCollegeName = customCollege.trim();
+        // Add new college to local list (optional UX improvement)
         setColleges((prev) =>
           prev.includes(finalCollegeName) ? prev : [...prev, finalCollegeName]
         );
       }
 
+      // 1. Construct the data EXACTLY like Alumni profile
       const profileData = {
+        uid: user.uid, // <--- CRITICAL FIX: Include UID in the data
         role,
         fullName: form.fullName.trim(),
         phone: form.phone,
@@ -135,9 +145,17 @@ export default function StudentProfile() {
         updatedAt: new Date().toISOString(),
       };
 
+      console.log("Saving Student Profile:", profileData); // Debug log
+
+      // 2. Save to Firestore
       await saveUserProfile(user.uid, profileData);
+      
+      // 3. Update Local Storage
       localStorage.setItem("hasProfile_student", "true");
+      
       alert("Profile saved successfully");
+      
+      // 4. Navigate
       navigate("/dashboard", {
         state: {
           fullName: form.fullName,
@@ -145,9 +163,11 @@ export default function StudentProfile() {
           collegeName: finalCollegeName,
         },
       });
+
     } catch (error) {
       console.error("Error saving profile:", error);
-      alert("Something went wrong while saving profile");
+      // Show the ACTUAL error message
+      alert(`Error saving profile: ${error.message}`);
     } finally {
       setIsLoading(false);
     }
