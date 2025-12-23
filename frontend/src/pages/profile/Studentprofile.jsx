@@ -3,9 +3,9 @@ import React, { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import "./Alumniprofile.css";
+import { auth, saveUserProfile } from "../../firebase/auth";
 
-// Dummy college dropdown for now
-const colleges = [
+const baseColleges = [
   "Indian Institute of Technology Bombay",
   "Indian Institute of Technology Delhi",
   "Indian Institute of Technology Madras",
@@ -18,9 +18,13 @@ const colleges = [
 export default function StudentProfile() {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const role = "student"; // fixed
+  const role = "student";
 
   const [errors, setErrors] = useState({});
+  const [colleges, setColleges] = useState(baseColleges);
+  const [showCustomCollege, setShowCustomCollege] = useState(false);
+  const [customCollege, setCustomCollege] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -28,12 +32,13 @@ export default function StudentProfile() {
     collegeName: "",
     collegeLocation: "",
     branch: "",
-    currentYear: "", // 1/2/3/4
+    currentYear: "",
     skills: "",
     interests: "",
     bio: "",
     dob: "",
     graduationYear: "",
+    educationTrack: "",
   });
 
   const lettersOnly = (v) => v.replace(/[^a-zA-Z\s.,]/g, "");
@@ -44,18 +49,23 @@ export default function StudentProfile() {
     const { name, value } = e.target;
 
     if (["fullName", "collegeLocation", "branch"].includes(name)) {
-      setForm({ ...form, [name]: lettersOnly(value) });
+      setForm((prev) => ({ ...prev, [name]: lettersOnly(value) }));
     } else if (name === "graduationYear") {
-      setForm({ ...form, [name]: yearOnly(value) });
+      setForm((prev) => ({ ...prev, [name]: yearOnly(value) }));
     } else if (name === "currentYear") {
-      setForm({ ...form, [name]: value.replace(/\D/g, "").slice(0, 1) });
+      setForm((prev) => ({ ...prev, [name]: value.replace(/\D/g, "").slice(0, 1) }));
     } else if (name === "phone") {
-      setForm({ ...form, [name]: phoneOnly(value) });
+      setForm((prev) => ({ ...prev, [name]: phoneOnly(value) }));
     } else if (name === "collegeName") {
-      // from dropdown
-      setForm({ ...form, collegeName: value });
+      if (value === "__add_new__") {
+        setShowCustomCollege(true);
+        setForm((prev) => ({ ...prev, collegeName: "" }));
+      } else {
+        setShowCustomCollege(false);
+        setForm((prev) => ({ ...prev, collegeName: value }));
+      }
     } else {
-      setForm({ ...form, [name]: value });
+      setForm((prev) => ({ ...prev, [name]: value }));
     }
   };
 
@@ -63,45 +73,84 @@ export default function StudentProfile() {
     const e = {};
     const currentYearNow = new Date().getFullYear();
 
-    if (!form.fullName) e.fullName = "Required";
+    if (!form.fullName.trim()) e.fullName = "Required";
     if (form.phone.length !== 10) e.phone = "Enter valid 10-digit number";
-    if (!form.collegeName) e.collegeName = "Required";
-    if (!form.collegeLocation) e.collegeLocation = "Required";
-    if (!form.branch) e.branch = "Required";
+    if ((!form.collegeName || !form.collegeName.trim()) && !customCollege.trim())
+      e.collegeName = "Required";
+    if (!form.collegeLocation.trim()) e.collegeLocation = "Required";
+    if (!form.branch.trim()) e.branch = "Required";
     if (!form.currentYear) e.currentYear = "Enter your current year";
-    if (!form.skills) e.skills = "Mention at least one skill";
-    if (!form.interests) e.interests = "Mention at least one interest";
-    if (!form.bio) e.bio = "Required";
+    if (!form.skills.trim()) e.skills = "Mention at least one skill";
+    if (!form.interests.trim()) e.interests = "Mention at least one interest";
+    if (!form.bio.trim()) e.bio = "Required";
     if (!form.dob) e.dob = "Required";
+    if (!form.educationTrack) e.educationTrack = "Select education track";
 
     const grad = Number(form.graduationYear);
     if (form.graduationYear.length !== 4 || isNaN(grad)) {
       e.graduationYear = "Enter 4-digit year";
     } else if (grad <= currentYearNow - 6 || grad >= currentYearNow + 7) {
-      e.graduationYear = `Year must be between ${currentYearNow - 6} and ${
-        currentYearNow + 6
-      }`;
+      e.graduationYear = `Year must be between ${currentYearNow - 6} and ${currentYearNow + 6}`;
     }
 
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
 
-    localStorage.setItem("hasProfile_student", "true");
+    const user = auth.currentUser;
+    if (!user) {
+      alert("You are not logged in");
+      return;
+    }
 
-    alert("Profile saved successfully");
+    setIsLoading(true);
+    try {
+      let finalCollegeName = form.collegeName;
+      if (showCustomCollege && customCollege.trim()) {
+        finalCollegeName = customCollege.trim();
+        setColleges((prev) =>
+          prev.includes(finalCollegeName) ? prev : [...prev, finalCollegeName]
+        );
+      }
 
-    navigate("/dashboard", {
-      state: {
-        fullName: form.fullName,
-        role: role,
-        collegeName: form.collegeName,
-      },
-    });
+      const profileData = {
+        role,
+        fullName: form.fullName.trim(),
+        phone: form.phone,
+        collegeName: finalCollegeName,
+        collegeLocation: form.collegeLocation.trim(),
+        branch: form.branch.trim(),
+        currentYear: form.currentYear,
+        skills: form.skills.trim(),
+        interests: form.interests.trim(),
+        bio: form.bio.trim(),
+        dob: form.dob,
+        graduationYear: form.graduationYear,
+        educationTrack: form.educationTrack,
+        profileCompleted: true,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await saveUserProfile(user.uid, profileData);
+      localStorage.setItem("hasProfile_student", "true");
+      alert("Profile saved successfully");
+      navigate("/dashboard", {
+        state: {
+          fullName: form.fullName,
+          role,
+          collegeName: finalCollegeName,
+        },
+      });
+    } catch (error) {
+      console.error("Error saving profile:", error);
+      alert("Something went wrong while saving profile");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -116,6 +165,7 @@ export default function StudentProfile() {
             <input
               className="input small"
               name="fullName"
+              value={form.fullName}
               onChange={handleChange}
             />
             {errors.fullName && <p className="error">{errors.fullName}</p>}
@@ -126,6 +176,7 @@ export default function StudentProfile() {
             <input
               className="input small"
               name="phone"
+              value={form.phone}
               onChange={handleChange}
             />
             {errors.phone && <p className="error">{errors.phone}</p>}
@@ -136,7 +187,7 @@ export default function StudentProfile() {
             <select
               name="collegeName"
               className="input small select-green"
-              value={form.collegeName}
+              value={form.collegeName || (showCustomCollege ? "__add_new__" : "")}
               onChange={handleChange}
             >
               <option value="">Select college</option>
@@ -145,9 +196,16 @@ export default function StudentProfile() {
                   {c}
                 </option>
               ))}
+              <option value="__add_new__">+ Add new college</option>
             </select>
-            {errors.collegeName && (
-              <p className="error">{errors.collegeName}</p>
+            {errors.collegeName && <p className="error">{errors.collegeName}</p>}
+            {showCustomCollege && (
+              <input
+                className="input small"
+                placeholder="Enter your college name"
+                value={customCollege}
+                onChange={(e) => setCustomCollege(e.target.value)}
+              />
             )}
           </div>
 
@@ -156,6 +214,7 @@ export default function StudentProfile() {
             <input
               className="input small"
               name="collegeLocation"
+              value={form.collegeLocation}
               onChange={handleChange}
             />
             {errors.collegeLocation && (
@@ -168,6 +227,7 @@ export default function StudentProfile() {
             <input
               className="input small"
               name="branch"
+              value={form.branch}
               onChange={handleChange}
             />
             {errors.branch && <p className="error">{errors.branch}</p>}
@@ -179,6 +239,7 @@ export default function StudentProfile() {
               className="input small"
               name="currentYear"
               placeholder="1 / 2 / 3 / 4"
+              value={form.currentYear}
               onChange={handleChange}
             />
             {errors.currentYear && (
@@ -192,6 +253,7 @@ export default function StudentProfile() {
           className="input small"
           name="skills"
           placeholder="React, Java, Data Structures..."
+          value={form.skills}
           onChange={handleChange}
         />
         {errors.skills && <p className="error">{errors.skills}</p>}
@@ -201,6 +263,7 @@ export default function StudentProfile() {
           className="input small"
           name="interests"
           placeholder="Backend, ML, Product Management..."
+          value={form.interests}
           onChange={handleChange}
         />
         {errors.interests && <p className="error">{errors.interests}</p>}
@@ -210,6 +273,7 @@ export default function StudentProfile() {
           className="input textarea small"
           name="bio"
           placeholder="What are you looking for? (internships, mentorship, projects...)"
+          value={form.bio}
           onChange={handleChange}
         />
         {errors.bio && <p className="error">{errors.bio}</p>}
@@ -221,6 +285,7 @@ export default function StudentProfile() {
               type="date"
               className="input small"
               name="dob"
+              value={form.dob}
               onChange={handleChange}
             />
             {errors.dob && <p className="error">{errors.dob}</p>}
@@ -232,6 +297,7 @@ export default function StudentProfile() {
               className="input small"
               name="graduationYear"
               placeholder="YYYY"
+              value={form.graduationYear}
               onChange={handleChange}
             />
             {errors.graduationYear && (
@@ -240,8 +306,25 @@ export default function StudentProfile() {
           </div>
         </div>
 
-        <button className="submit-btn">
-          Save Profile <ArrowRight size={18} />
+        <label>Education Track</label>
+        <select
+          name="educationTrack"
+          className="input small select-green"
+          value={form.educationTrack}
+          onChange={handleChange}
+        >
+          <option value="">Select track</option>
+          <option value="engineering">Engineering / Tech</option>
+          <option value="law">Law</option>
+          <option value="arts">Arts</option>
+          <option value="medico">Medico</option>
+        </select>
+        {errors.educationTrack && (
+          <p className="error">{errors.educationTrack}</p>
+        )}
+
+        <button className="submit-btn" disabled={isLoading}>
+          {isLoading ? "Saving..." : "Save Profile"} <ArrowRight size={18} />
         </button>
       </form>
     </div>
