@@ -7,7 +7,11 @@ import {
   query,
   where,
   orderBy,
-  runTransaction
+  runTransaction,
+  addDoc,
+  Timestamp,
+  increment,
+  updateDoc,
 } from "firebase/firestore";
 import { db } from "./config";
 
@@ -164,4 +168,435 @@ export const toggleCommentVote = async (commentId, userId, type) => {
       downvotedBy: newDownvotedBy
     });
   });
+}
+
+
+
+
+
+
+
+
+
+
+
+
+export const toggleVote = async (collectionPath, userId, value) => {
+  const itemRef = doc(db, ...collectionPath);
+  const voteRef = doc(db, ...collectionPath, "votes", userId);
+  
+  await runTransaction(db, async (transaction) => {
+    const itemSnap = await transaction.get(itemRef);
+    const voteSnap = await transaction.get(voteRef);
+    
+    if (!itemSnap.exists()) {
+      throw new Error("Item does not exist");
+    }
+    
+    const currentData = itemSnap.data();
+    const currentUpvotes = currentData.upvoteCount || 0;
+    const currentDownvotes = currentData.downvoteCount || 0;
+    
+    let newUpvotes = currentUpvotes;
+    let newDownvotes = currentDownvotes;
+    
+    if (!voteSnap.exists()) {
+      // First time voting
+      transaction.set(voteRef, {
+        value,
+        createdAt: Timestamp.now()
+      });
+      
+      if (value === 1) {
+        newUpvotes++;
+      } else {
+        newDownvotes++;
+      }
+    } else {
+      // User has already voted
+      const previousVote = voteSnap.data().value;
+      
+      if (previousVote === value) {
+        // Remove vote (user clicked same button)
+        transaction.delete(voteRef);
+        
+        if (value === 1) {
+          newUpvotes--;
+        } else {
+          newDownvotes--;
+        }
+      } else {
+        // Switch vote (upvote to downvote or vice versa)
+        transaction.update(voteRef, {
+          value,
+          createdAt: Timestamp.now()
+        });
+        
+        if (value === 1) {
+          newUpvotes++;
+          newDownvotes--;
+        } else {
+          newDownvotes++;
+          newUpvotes--;
+        }
+      }
+    }
+    
+    // Update the item's vote counts
+    transaction.update(itemRef, {
+      upvoteCount: newUpvotes,
+      downvoteCount: newDownvotes
+    });
+  });
 };
+
+/**
+ * Get user's vote value on a specific item (question or answer)
+ * Returns 1 (upvote), -1 (downvote), or 0 (no vote)
+ */
+export const getUserVoteOnItem = async (collectionPath, userId = null) => {
+  // If no userId provided, try to get current user
+  const uid = userId || auth.currentUser?.uid;
+  
+  if (!uid) {
+    return 0; // No user logged in
+  }
+  
+  try {
+    const voteRef = doc(db, ...collectionPath, "votes", uid);
+    const voteSnap = await getDoc(voteRef);
+    
+    if (voteSnap.exists()) {
+      return voteSnap.data().value; // 1, -1, or 0
+    }
+    return 0; // No vote document exists
+  } catch (error) {
+    console.error("Error getting user vote:", error);
+    return 0;
+  }
+};
+
+
+
+// ============================================
+// QUESTIONS FUNCTIONS
+// ============================================
+
+/**
+ * Create a new question (Student only)
+ */
+export const createQuestion = async ({ authorId, title, body, tags, visibilityCollegeId }) => {
+  const questionsRef = collection(db, "questions");
+  const questionDoc = await addDoc(questionsRef, {
+    authorId,
+    title,
+    body,
+    tags: tags || [],
+    status: "open",
+    createdAt: Timestamp.now(),
+    updatedAt: null,
+    upvoteCount: 0,
+    downvoteCount: 0,
+    answerCount: 0,
+    visibilityCollegeId: visibilityCollegeId || null
+  });
+  return questionDoc.id;
+};
+
+/**
+ * Fetch open questions
+ */
+export const fetchOpenQuestions = async (collegeId = null, userId = null) => {
+  const questionsRef = collection(db, "questions");
+  
+  let q;
+  if (collegeId) {
+    q = query(
+      questionsRef,
+      where("status", "==", "open"),
+      where("visibilityCollegeId", "==", collegeId),
+      orderBy("createdAt", "desc")
+    );
+  } else {
+    q = query(
+      questionsRef,
+      where("status", "==", "open"),
+      orderBy("createdAt", "desc")
+    );
+  }
+  
+  const snapshot = await getDocs(q);
+  const questions = [];
+  
+  // Get current user if not provided
+  const uid = userId || auth.currentUser?.uid;
+  
+  for (const docSnap of snapshot.docs) {
+    const userVote = await getUserVoteOnItem(["questions", docSnap.id], uid);
+    questions.push({
+      id: docSnap.id,
+      ...docSnap.data(),
+      userVote
+    });
+  }
+  
+  return questions;
+};
+
+
+/**
+ * Fetch answered questions
+ */
+export const fetchAnsweredQuestions = async (collegeId = null, userId = null) => {
+  const questionsRef = collection(db, "questions");
+  
+  let q;
+  if (collegeId) {
+    q = query(
+      questionsRef,
+      where("status", "==", "answered"),
+      where("visibilityCollegeId", "==", collegeId),
+      orderBy("upvoteCount", "desc")
+    );
+  } else {
+    q = query(
+      questionsRef,
+      where("status", "==", "answered"),
+      orderBy("upvoteCount", "desc")
+    );
+  }
+  
+  const snapshot = await getDocs(q);
+  const questions = [];
+  
+  const uid = userId || auth.currentUser?.uid;
+  
+  for (const docSnap of snapshot.docs) {
+    const userVote = await getUserVoteOnItem(["questions", docSnap.id], uid);
+    questions.push({
+      id: docSnap.id,
+      ...docSnap.data(),
+      userVote
+    });
+  }
+  
+  return questions;
+};
+
+/**
+ * Fetch a single question with all its answers
+ */
+export const fetchQuestionWithAnswers = async (questionId) => {
+  const questionRef = doc(db, "questions", questionId);
+  const questionSnap = await getDoc(questionRef);
+  
+  if (!questionSnap.exists()) {
+    throw new Error("Question not found");
+  }
+  
+  const userVote = await getUserVoteOnItem(["questions", questionId]);
+  const answers = await fetchAnswersForQuestion(questionId);
+  
+  return {
+    id: questionSnap.id,
+    ...questionSnap.data(),
+    userVote,
+    answers
+  };
+};
+
+// ============================================
+// ANSWERS FUNCTIONS
+// ============================================
+
+/**
+ * Add an answer to a question (Alumni only)
+ */
+export const addAnswer = async ({ questionId, authorId, text, isAccepted = false }) => {
+  const answersRef = collection(db, "questions", questionId, "answers");
+  const answerDoc = await addDoc(answersRef, {
+    authorId,
+    text,
+    createdAt: Timestamp.now(),
+    updatedAt: null,
+    isAccepted,
+    upvoteCount: 0,
+    downvoteCount: 0
+  });
+  
+  // Update question
+  const questionRef = doc(db, "questions", questionId);
+  const updates = {
+    answerCount: increment(1),
+    updatedAt: Timestamp.now()
+  };
+  
+  // If this is an accepted answer, mark question as answered
+  if (isAccepted) {
+    updates.status = "answered";
+    updates.acceptedAnswerId = answerDoc.id;
+  }
+  
+  await updateDoc(questionRef, updates);
+  
+  return answerDoc.id;
+};
+
+/**
+ * Fetch all answers for a question
+ */
+export const fetchAnswersForQuestion = async (questionId, userId = null) => {
+  const answersRef = collection(db, "questions", questionId, "answers");
+  const q = query(answersRef, orderBy("upvoteCount", "desc"));
+  const snapshot = await getDocs(q);
+  
+  const answers = [];
+  for (const docSnap of snapshot.docs) {
+    const userVote = await getUserVoteOnItem(
+      ["questions", questionId, "answers", docSnap.id],
+      userId
+    );
+    
+    answers.push({
+      id: docSnap.id,
+      ...docSnap.data(),
+      userVote
+    });
+  }
+  
+  return answers;
+};
+
+/**
+ * Mark an answer as accepted
+ */
+export const markAnswerAsAccepted = async (questionId, answerId) => {
+  const answerRef = doc(db, "questions", questionId, "answers", answerId);
+  const questionRef = doc(db, "questions", questionId);
+  
+  await runTransaction(db, async (transaction) => {
+    // Mark the answer as accepted
+    transaction.update(answerRef, {
+      isAccepted: true,
+      updatedAt: Timestamp.now()
+    });
+    
+    // Update the question
+    transaction.update(questionRef, {
+      status: "answered",
+      acceptedAnswerId: answerId,
+      updatedAt: Timestamp.now()
+    });
+  });
+};
+
+
+
+//Hey! it's Ritesh, i have commented this out for now and using alternates
+
+
+// // create new question (student)
+// export async function createQuestion({ authorId, title, body, tags }) {
+//   const questionsRef = collection(db, "questions");
+//   await addDoc(questionsRef, {
+//     authorId,
+//     title,
+//     body,
+//     tags,
+//     status: "open",
+//     createdAt: new Date(),
+//     updatedAt: null,
+//     upvoteCount: 0,
+//     downvoteCount: 0,
+//     answerCount: 0,
+//   });
+// }
+
+// // load all open questions
+// export async function fetchOpenQuestions() {
+//   const questionsRef = collection(db, "questions");
+//   const q = query(
+//     questionsRef,
+//     where("status", "==", "open"),
+//     orderBy("createdAt", "desc")
+//   );
+//   const snap = await getDocs(q);
+//   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+// }
+
+// // load answered questions for Answers page
+// export async function fetchAnsweredQuestions() {
+//   const questionsRef = collection(db, "questions");
+//   const q = query(
+//     questionsRef,
+//     where("status", "==", "answered"),
+//     orderBy("createdAt", "desc")
+//   );
+//   const snap = await getDocs(q);
+//   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+// }
+
+// // add answer (alumni)
+// export async function addAnswer({ questionId, authorId, text, isAccepted }) {
+//   const answersRef = collection(db, "questions", questionId, "answers");
+//   const answerDoc = await addDoc(answersRef, {
+//     authorId,
+//     text,
+//     createdAt: new Date(),
+//     updatedAt: null,
+//     isAccepted: !!isAccepted,
+//     upvoteCount: 0,
+//     downvoteCount: 0,
+//   });
+
+//   const questionRef = doc(db, "questions", questionId);
+//   await updateDoc(questionRef, {
+//     answerCount: increment(1),
+//     status: "answered",
+//   });
+
+//   // optional: store accepted answer id on question
+//   if (isAccepted) {
+//     await updateDoc(questionRef, { acceptedAnswerId: answerDoc.id });
+//   }
+// }
+
+// // generic vote helper on a question or answer
+
+  // export async function voteOnItem({ collectionPath, userId, value }) {
+  //   const itemRef = doc(db, ...collectionPath);
+  //   const votesDocRef = doc(
+  //     collection(db, ...collectionPath, "votes"),
+  //     userId
+  //   );
+
+  //   const existing = await getDoc(votesDocRef);
+
+  //   if (!existing.exists()) {
+  //     // first‑time vote
+  //     await setDoc(votesDocRef, {
+  //       userId,
+  //       value,
+  //       createdAt: new Date(),
+  //     });
+  //     const field = value === 1 ? "upvoteCount" : "downvoteCount";
+  //     await updateDoc(itemRef, { [field]: increment(1) });
+  //   } else {
+  //     const prev = existing.data().value;
+  //     if (prev === value) {
+  //       // remove vote
+  //       await updateDoc(votesDocRef, { value: 0 });
+  //       const field = value === 1 ? "upvoteCount" : "downvoteCount";
+  //       await updateDoc(itemRef, { [field]: increment(-1) });
+  //     } else {
+  //       // switch up ↔ down
+  //       const oldField = prev === 1 ? "upvoteCount" : "downvoteCount";
+  //       const newField = value === 1 ? "upvoteCount" : "downvoteCount";
+  //       await updateDoc(votesDocRef, { value });
+  //       await updateDoc(itemRef, {
+  //         [oldField]: increment(-1),
+  //         [newField]: increment(1),
+  //       });
+  //     }
+  //   }
+  // }

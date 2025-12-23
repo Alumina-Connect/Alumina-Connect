@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Everyone must be logged in
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Get current user's role document
+    function isStudent() {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == "student";
+    }
+
+    function isAlumni() {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == "alumni";
+    }
+
+    // userRoles: user can read/write ONLY their own role doc
+    match /userRoles/{uid} {
+      allow read, write: if isSignedIn() && uid == request.auth.uid;
+    }
+
+    // posts: anyone signed in can read; only students & alumni can create;
+    // author can update/delete their own post
+    match /posts/{postId} {
+      allow read: if true;
+
+      allow create: if isStudent() || isAlumni();
+
+      allow update, delete: if isSignedIn()
+        && request.auth.uid == resource.data.authorId;
+    }
+
+    // comments: signed‑in users can create; author can update/delete;
+    // all users can read approved comments
+    match /comments/{commentId} {
+      allow read: if resource.data.approved == true || isSignedIn();
+
+      allow create: if isSignedIn();
+
+      allow update, delete: if isSignedIn()
+        && request.auth.uid == resource.data.authorId;
+    }
+
+    // projects: students create; everyone signed in can read;
+    // owner can update/delete
+    match /projects/{projectId} {
+      allow read: if true;
+
+      allow create: if isStudent();
+
+      allow update, delete: if isSignedIn()
+        && request.auth.uid == resource.data.studentId;
+    }
+
+    // questions: students create; everyone reads; owner can update/delete
+    match /questions/{questionId} {
+      allow read: if true;
+
+      allow create: if isStudent();
+
+      allow update, delete: if isSignedIn()
+        && request.auth.uid == resource.data.studentId;
+    }
+  }
+}
+

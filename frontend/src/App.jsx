@@ -11,6 +11,8 @@ import CreateComment from "./pages/comment/CreateComment";
 import ShowComments from "./pages/comment/ShowComments";
 // 1. Import your ProtectedRoute component
 import ProtectedRoute from "./components/ProtectedRoute";
+import QuestionsPage from "./pages/question/QuestionPage";
+import AnswersPage from "./pages/answer/AnswerPage";
 
 function App() {
   return (
@@ -79,6 +81,24 @@ function App() {
           element={
             <ProtectedRoute>
               <ShowComments />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route 
+          path="/questions"
+          element={
+            <ProtectedRoute>
+              <QuestionsPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/answers"
+          element={
+            <ProtectedRoute>
+              <AnswersPage />
             </ProtectedRoute>
           }
         />
