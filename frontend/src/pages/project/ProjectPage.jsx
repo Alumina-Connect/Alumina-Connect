@@ -15,6 +15,7 @@ export default function ProjectPage() {
       description: "Face recognition based attendance system using ML",
       fundNeeded: 15000,
       author: "Student A",
+      upvotes: 12,
     },
     {
       id: 2,
@@ -22,6 +23,7 @@ export default function ProjectPage() {
       description: "IoT-based waste segregation and monitoring",
       fundNeeded: 20000,
       author: "Student B",
+      upvotes: 8,
     },
     {
       id: 3,
@@ -29,6 +31,7 @@ export default function ProjectPage() {
       description: "Indoor navigation app for college campuses",
       fundNeeded: 12000,
       author: "Student C",
+      upvotes: 15,
     },
     {
       id: 4,
@@ -36,6 +39,7 @@ export default function ProjectPage() {
       description: "Track placements, stats and preparation tips",
       fundNeeded: 10000,
       author: "Student D",
+      upvotes: 5,
     },
   ]);
 
@@ -54,24 +58,41 @@ export default function ProjectPage() {
     return () => unsub();
   }, []);
 
+  /* ---------- POST PROJECT ---------- */
   const handlePost = () => {
     if (!title || !description || !fundNeeded) return;
 
-    setProjects([
-      {
-        id: Date.now(),
-        title,
-        description,
-        fundNeeded,
-        author: user?.fullName || "Student",
-      },
-      ...projects,
-    ]);
+    setProjects((prev) =>
+      [
+        {
+          id: Date.now(),
+          title,
+          description,
+          fundNeeded,
+          author: user?.fullName || "Student",
+          upvotes: 0,
+        },
+        ...prev,
+      ].sort((a, b) => b.upvotes - a.upvotes)
+    );
 
     setTitle("");
     setDescription("");
     setFundNeeded("");
     setShowForm(false);
+  };
+
+  /* ---------- UPVOTE ---------- */
+  const handleUpvote = (id) => {
+    setProjects((prev) =>
+      prev
+        .map((project) =>
+          project.id === id
+            ? { ...project, upvotes: project.upvotes + 1 }
+            : project
+        )
+        .sort((a, b) => b.upvotes - a.upvotes)
+    );
   };
 
   if (loading) {
@@ -98,7 +119,7 @@ export default function ProjectPage() {
 
       <div style={styles.divider} />
 
-      {/* POST FORM (STUDENTS ONLY) */}
+      {/* POST FORM */}
       {role === "student" && showForm && (
         <div style={styles.form}>
           <input
@@ -137,11 +158,20 @@ export default function ProjectPage() {
 
             <p style={styles.cardDesc}>{project.description}</p>
 
-            <p style={styles.fund}>
-              Funds needed: ₹{project.fundNeeded}
-            </p>
+            <p style={styles.fund}>Funds needed: ₹{project.fundNeeded}</p>
 
             <p style={styles.author}>By {project.author}</p>
+
+            {/* UPVOTE */}
+            <div style={styles.voteRow}>
+              <button
+                style={styles.upvoteButton}
+                onClick={() => handleUpvote(project.id)}
+              >
+                👍
+              </button>
+              <span style={styles.voteCount}>{project.upvotes}</span>
+            </div>
 
             {role === "alumni" && (
               <div style={styles.actionRow}>
@@ -249,9 +279,6 @@ const styles = {
     borderRadius: "16px",
     padding: "16px",
     border: "1px solid #1f3a32",
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "space-between",
   },
 
   cardTitle: {
@@ -276,6 +303,29 @@ const styles = {
     fontSize: "12px",
     color: "#9ca3af",
     marginBottom: "10px",
+  },
+
+  voteRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    marginBottom: "10px",
+  },
+
+  upvoteButton: {
+    backgroundColor: "#064e3b",
+    border: "1px solid #10b981",
+    color: "#6ee7b7",
+    borderRadius: "999px",
+    padding: "6px 12px",
+    fontSize: "12px",
+    cursor: "pointer",
+  },
+
+  voteCount: {
+    fontSize: "13px",
+    fontWeight: "700",
+    color: "#6ee7b7",
   },
 
   actionRow: {
