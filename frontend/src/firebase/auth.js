@@ -4,33 +4,55 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
+  GoogleAuthProvider,
+  GithubAuthProvider,
+  signInWithPopup,
 } from "firebase/auth";
 import { app } from "./config";
 import { doc } from "firebase/firestore";
-import { db } from "./config"; // Ensure you have firestore.js exporting 'db'
+import { db } from "./config";
 import { setDoc } from "firebase/firestore";
 import { getDoc } from "firebase/firestore";
 
 export const auth = getAuth(app);
 
+// Email/Password Auth
 export const signupWithEmail = (email, password) =>
   createUserWithEmailAndPassword(auth, email, password);
-
 
 export const loginWithEmail = (email, password) =>
   signInWithEmailAndPassword(auth, email, password);
 
+// Google OAuth Provider
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: 'select_account' // Forces account selection every time
+});
+
+export const signInWithGoogle = () => {
+  return signInWithPopup(auth, googleProvider);
+};
+
+// GitHub OAuth Provider
+const githubProvider = new GithubAuthProvider();
+githubProvider.setCustomParameters({
+  allow_signup: 'true'
+});
+
+export const signInWithGithub = () => {
+  return signInWithPopup(auth, githubProvider);
+};
+
+// User Profile Management
 export const saveUserProfile = async (uid, profileData) => {
-  // Saves data to a "userRoles" collection using the UID as the document ID
   const userRef = doc(db, "userRoles", uid);
   return setDoc(userRef, {
     ...profileData,
     updatedAt: new Date().toISOString(),
-  }, { merge: true }); // merge: true prevents overwriting existing fields accidentally
+  }, { merge: true });
 };
 
 export const logout = () => signOut(auth);
-
 
 export const getCurrentUser = () => {
   return auth.currentUser;

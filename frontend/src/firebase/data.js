@@ -492,6 +492,155 @@ export const markAnswerAsAccepted = async (questionId, answerId) => {
 
 
 
+
+// ============================================
+// PROJECTS FUNCTIONS
+// ============================================
+
+/**
+ * Create a new project (Student only)
+ */
+export const createProject = async ({ 
+  studentId, 
+  title, 
+  description, 
+  fundNeeded, 
+  tags,
+  visibilityCollegeId 
+}) => {
+  const projectsRef = collection(db, "projects");
+  const projectDoc = await addDoc(projectsRef, {
+    studentId,
+    title,
+    description,
+    fundNeeded: Number(fundNeeded),
+    tags: tags || [],
+    createdAt: Timestamp.now(),
+    updatedAt: null,
+    upvoteCount: 0,
+    downvoteCount: 0,
+    fundingStatus: "open", // open, funded, partial
+    totalFunded: 0,
+    mentorshipStatus: "open", // open, mentored
+    mentorId: null,
+    visibilityCollegeId: visibilityCollegeId || null
+  });
+  return projectDoc.id;
+};
+
+/**
+ * Fetch all projects (sorted by upvotes)
+ */
+export const fetchProjects = async (collegeId = null, userId = null) => {
+  const projectsRef = collection(db, "projects");
+  
+  let q;
+  if (collegeId) {
+    q = query(
+      projectsRef,
+      where("visibilityCollegeId", "==", collegeId),
+      orderBy("upvoteCount", "desc")
+    );
+  } else {
+    q = query(
+      projectsRef,
+      orderBy("upvoteCount", "desc")
+    );
+  }
+  
+  const snapshot = await getDocs(q);
+  const projects = [];
+  
+  const uid = userId;
+  
+  for (const docSnap of snapshot.docs) {
+    const userVote = await getUserVoteOnItem(["projects", docSnap.id], uid);
+    projects.push({
+      id: docSnap.id,
+      ...docSnap.data(),
+      userVote
+    });
+  }
+  
+  return projects;
+};
+
+/**
+ * Update project funding
+ */
+export const fundProject = async (projectId, alumniId, amount, alumniName) => {
+  const projectRef = doc(db, "projects", projectId);
+  const fundingRef = collection(db, "projects", projectId, "fundings");
+  
+  await runTransaction(db, async (transaction) => {
+    const projectSnap = await transaction.get(projectRef);
+    
+    if (!projectSnap.exists()) {
+      throw new Error("Project not found");
+    }
+    
+    const currentData = projectSnap.data();
+    const newTotalFunded = (currentData.totalFunded || 0) + amount;
+    const fundNeeded = currentData.fundNeeded || 0;
+    
+    // Add funding record
+    const fundingDocRef = doc(fundingRef);
+    transaction.set(fundingDocRef, {
+      alumniId,
+      alumniName,
+      amount,
+      createdAt: Timestamp.now()
+    });
+    
+    // Update project
+    const updates = {
+      totalFunded: newTotalFunded,
+      updatedAt: Timestamp.now()
+    };
+    
+    // Update funding status
+    if (newTotalFunded >= fundNeeded) {
+      updates.fundingStatus = "funded";
+    } else if (newTotalFunded > 0) {
+      updates.fundingStatus = "partial";
+    }
+    
+    transaction.update(projectRef, updates);
+  });
+};
+
+/**
+ * Offer mentorship to a project
+ */
+export const mentorProject = async (projectId, alumniId, alumniName) => {
+  const projectRef = doc(db, "projects", projectId);
+  
+  await updateDoc(projectRef, {
+    mentorshipStatus: "mentored",
+    mentorId: alumniId,
+    mentorName: alumniName,
+    updatedAt: Timestamp.now()
+  });
+};
+
+/**
+ * Fetch fundings for a project
+ */
+export const fetchProjectFundings = async (projectId) => {
+  const fundingsRef = collection(db, "projects", projectId, "fundings");
+  const q = query(fundingsRef, orderBy("createdAt", "desc"));
+  const snapshot = await getDocs(q);
+  
+  return snapshot.docs.map(docSnap => ({
+    id: docSnap.id,
+    ...docSnap.data()
+  }));
+};
+
+
+
+
+
 //Hey! it's Ritesh, i have commented this out for now and using alternates
 
 

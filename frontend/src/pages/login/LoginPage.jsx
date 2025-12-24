@@ -1,14 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-// Added Smartphone for the mobile login icon
-import { Eye, EyeOff, Mail, Lock, ArrowRight, Smartphone } from "lucide-react"; 
+import { Eye, EyeOff, Mail, Lock, ArrowRight } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-
-// Corrected imports for icons
 import { faAddressBook } from "@fortawesome/free-solid-svg-icons";
-import { faGoogle } from "@fortawesome/free-brands-svg-icons"; 
+import { faGoogle, faGithub } from "@fortawesome/free-brands-svg-icons";
 
-import { loginWithEmail } from "../../firebase/auth"; 
+import { loginWithEmail, signInWithGoogle, signInWithGithub } from "../../firebase/auth";
 
 const LoginPage = () => {
   const navigate = useNavigate();
@@ -40,14 +37,35 @@ const LoginPage = () => {
     }
   };
 
-  // Handler for OAuth/Phone (Placeholders for now)
-  const handleOAuthLogin = (provider) => {
-    if (provider === "Google") {
-      alert("Google Login triggered (Logic to be implemented)");
-      // Implement signInWithPopup(auth, googleProvider) here later
-    } else if (provider === "Phone") {
-      alert("Phone Login triggered (Logic to be implemented)");
-      // Navigate to a phone OTP page or show a modal here later
+  // Handler for OAuth Login
+  const handleOAuthLogin = async (provider) => {
+    setIsLoading(true);
+    try {
+      let result;
+      
+      if (provider === "Google") {
+        result = await signInWithGoogle();
+      } else if (provider === "GitHub") {
+        result = await signInWithGithub();
+      }
+
+      const user = result.user;
+      console.log(`${provider} Login Successful:`, user);
+      navigate("/dashboard");
+      
+    } catch (error) {
+      console.error(`${provider} Login Error:`, error);
+      
+      // Handle specific errors
+      if (error.code === "auth/popup-closed-by-user") {
+        alert("Login cancelled. Please try again.");
+      } else if (error.code === "auth/account-exists-with-different-credential") {
+        alert("An account already exists with the same email but different sign-in method.");
+      } else {
+        alert(error.message.replace("Firebase: ", ""));
+      }
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -127,7 +145,7 @@ const LoginPage = () => {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full bg-gradient-to-r from-green-400 to-emerald-500 py-4 rounded-2xl font-bold text-[#05110e] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
+              className="w-full bg-gradient-to-r from-green-400 to-emerald-500 py-4 rounded-2xl font-bold text-[#05110e] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-50"
             >
               {isLoading ? "Logging in..." : "Log In"}
               <ArrowRight />
@@ -146,7 +164,8 @@ const LoginPage = () => {
             <button
               type="button"
               onClick={() => handleOAuthLogin("Google")}
-              className="w-full py-3 bg-white/5 border border-white/10 rounded-xl text-white flex items-center justify-center gap-2 hover:bg-white/10 hover:border-white/20 transition-all group"
+              disabled={isLoading}
+              className="w-full py-3 bg-white/5 border border-white/10 rounded-xl text-white flex items-center justify-center gap-2 hover:bg-white/10 hover:border-white/20 transition-all group disabled:opacity-50"
             >
               <FontAwesomeIcon icon={faGoogle} className="text-lg group-hover:scale-110 transition-transform" />
               <span className="text-sm font-semibold">Google</span>
@@ -154,11 +173,12 @@ const LoginPage = () => {
 
             <button
               type="button"
-              onClick={() => handleOAuthLogin("Phone")}
-              className="w-full py-3 bg-white/5 border border-white/10 rounded-xl text-white flex items-center justify-center gap-2 hover:bg-white/10 hover:border-white/20 transition-all group"
+              onClick={() => handleOAuthLogin("GitHub")}
+              disabled={isLoading}
+              className="w-full py-3 bg-white/5 border border-white/10 rounded-xl text-white flex items-center justify-center gap-2 hover:bg-white/10 hover:border-white/20 transition-all group disabled:opacity-50"
             >
-              <Smartphone className="w-5 h-5 group-hover:scale-110 transition-transform" />
-              <span className="text-sm font-semibold">Phone</span>
+              <FontAwesomeIcon icon={faGithub} className="text-lg group-hover:scale-110 transition-transform" />
+              <span className="text-sm font-semibold">GitHub</span>
             </button>
           </div>
 
