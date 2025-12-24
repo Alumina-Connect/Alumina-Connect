@@ -1,33 +1,34 @@
 import React from "react";
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 
+import LoginPage from "./pages/login/LoginPage";
 import SignupPage from "./pages/login/SignupPage";
 import Dashboard from "./pages/dashboard/dashboard";
+
 import AlProfile from "./pages/profile/Alumniprofile";
 import StudentProfile from "./pages/profile/Studentprofile";
-import LoginPage from "./pages/login/LoginPage";
+
 import CreatePost from "./pages/post/CreatePost";
 import CreateComment from "./pages/comment/CreateComment";
 import ShowComments from "./pages/comment/ShowComments";
-// 1. Import your ProtectedRoute component
-import ProtectedRoute from "./components/ProtectedRoute";
+
 import QuestionsPage from "./pages/question/QuestionPage";
 import AnswersPage from "./pages/answer/AnswerPage";
+
+import ProjectPage from "./pages/project/ProjectPage";
+
+import ProtectedRoute from "./components/ProtectedRoute";
 
 function App() {
   return (
     <Router>
       <Routes>
-        {/* Default route goes to Login */}
+        {/* AUTH */}
         <Route path="/" element={<LoginPage />} />
-
-        {/* Specific Login Route */}
         <Route path="/login" element={<LoginPage />} />
-
-        {/* Signup Route */}
         <Route path="/signup" element={<SignupPage />} />
 
-        {/* Protected Routes */}
+        {/* DASHBOARD */}
         <Route
           path="/dashboard"
           element={
@@ -36,8 +37,8 @@ function App() {
             </ProtectedRoute>
           }
         />
-        
-        [cite_start]{/* REMOVED DUPLICATE /alumni-profile ROUTE [cite: 26, 27] */}
+
+        {/* PROFILES */}
         <Route
           path="/alumni-profile"
           element={
@@ -46,7 +47,7 @@ function App() {
             </ProtectedRoute>
           }
         />
-        
+
         <Route
           path="/student-profile"
           element={
@@ -56,6 +57,7 @@ function App() {
           }
         />
 
+        {/* POSTS */}
         <Route
           path="/create-post"
           element={
@@ -74,8 +76,6 @@ function App() {
           }
         />
 
-        {/* This route is optional now since we view comments inside the Dashboard, 
-            [cite_start]but it is good to keep for direct linking if needed. [cite: 31] */}
         <Route
           path="/posts/:postId/comments"
           element={
@@ -85,7 +85,8 @@ function App() {
           }
         />
 
-        <Route 
+        {/* Q&A */}
+        <Route
           path="/questions"
           element={
             <ProtectedRoute>
@@ -103,8 +104,18 @@ function App() {
           }
         />
 
+        {/* PROJECTS (UNIFIED PAGE) */}
+        <Route
+          path="/projects"
+          element={
+            <ProtectedRoute>
+              <ProjectPage />
+            </ProtectedRoute>
+          }
+        />
       </Routes>
     </Router>
   );
 }
+
 export default App;
