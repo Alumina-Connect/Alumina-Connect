@@ -16,6 +16,7 @@ export default function ProjectPage() {
       fundNeeded: 15000,
       author: "Student A",
       upvotes: 12,
+      upvotedBy: ["u1", "u2"],
     },
     {
       id: 2,
@@ -24,6 +25,7 @@ export default function ProjectPage() {
       fundNeeded: 20000,
       author: "Student B",
       upvotes: 8,
+      upvotedBy: [],
     },
     {
       id: 3,
@@ -31,15 +33,8 @@ export default function ProjectPage() {
       description: "Indoor navigation app for college campuses",
       fundNeeded: 12000,
       author: "Student C",
-      upvotes: 15,
-    },
-    {
-      id: 4,
-      title: "Placement Tracker",
-      description: "Track placements, stats and preparation tips",
-      fundNeeded: 10000,
-      author: "Student D",
       upvotes: 5,
+      upvotedBy: [],
     },
   ]);
 
@@ -47,11 +42,12 @@ export default function ProjectPage() {
   const [description, setDescription] = useState("");
   const [fundNeeded, setFundNeeded] = useState("");
 
+  /* ---------- AUTH ---------- */
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         const data = await userDetails(firebaseUser.uid);
-        setUser(data);
+        setUser({ ...data, uid: firebaseUser.uid });
       }
       setLoading(false);
     });
@@ -71,6 +67,7 @@ export default function ProjectPage() {
           fundNeeded,
           author: user?.fullName || "Student",
           upvotes: 0,
+          upvotedBy: [],
         },
         ...prev,
       ].sort((a, b) => b.upvotes - a.upvotes)
@@ -82,15 +79,33 @@ export default function ProjectPage() {
     setShowForm(false);
   };
 
-  /* ---------- UPVOTE ---------- */
-  const handleUpvote = (id) => {
+  /* ---------- TOGGLE UPVOTE (UNDO ALLOWED) ---------- */
+  const handleUpvote = (projectId) => {
+    if (!user) return;
+
     setProjects((prev) =>
       prev
-        .map((project) =>
-          project.id === id
-            ? { ...project, upvotes: project.upvotes + 1 }
-            : project
-        )
+        .map((project) => {
+          if (project.id !== projectId) return project;
+
+          // 🔁 If already upvoted → UNDO
+          if (project.upvotedBy.includes(user.uid)) {
+            return {
+              ...project,
+              upvotes: project.upvotes - 1,
+              upvotedBy: project.upvotedBy.filter(
+                (uid) => uid !== user.uid
+              ),
+            };
+          }
+
+          // ✅ Else → UPVOTE
+          return {
+            ...project,
+            upvotes: project.upvotes + 1,
+            upvotedBy: [...project.upvotedBy, user.uid],
+          };
+        })
         .sort((a, b) => b.upvotes - a.upvotes)
     );
   };
@@ -152,35 +167,45 @@ export default function ProjectPage() {
 
       {/* PROJECT GRID */}
       <div style={styles.grid}>
-        {projects.map((project) => (
-          <div key={project.id} style={styles.card}>
-            <h3 style={styles.cardTitle}>{project.title}</h3>
+        {projects.map((project) => {
+          const alreadyVoted = project.upvotedBy.includes(user.uid);
 
-            <p style={styles.cardDesc}>{project.description}</p>
+          return (
+            <div key={project.id} style={styles.card}>
+              <h3 style={styles.cardTitle}>{project.title}</h3>
 
-            <p style={styles.fund}>Funds needed: ₹{project.fundNeeded}</p>
+              <p style={styles.cardDesc}>{project.description}</p>
 
-            <p style={styles.author}>By {project.author}</p>
+              <p style={styles.fund}>
+                Funds needed: ₹{project.fundNeeded}
+              </p>
 
-            {/* UPVOTE */}
-            <div style={styles.voteRow}>
-              <button
-                style={styles.upvoteButton}
-                onClick={() => handleUpvote(project.id)}
-              >
-                👍
-              </button>
-              <span style={styles.voteCount}>{project.upvotes}</span>
-            </div>
+              <p style={styles.author}>By {project.author}</p>
 
-            {role === "alumni" && (
-              <div style={styles.actionRow}>
-                <button style={styles.fundButton}>Provide Fund</button>
-                <button style={styles.mentorButton}>Mentor</button>
+              {/* UPVOTE */}
+              <div style={styles.voteRow}>
+                <button
+                  style={{
+                    ...styles.upvoteButton,
+                    backgroundColor: alreadyVoted ? "#065f46" : "#064e3b",
+                  }}
+                  onClick={() => handleUpvote(project.id)}
+                >
+                  👍 {alreadyVoted ? "Upvoted" : "Upvote"}
+                </button>
+
+                <span style={styles.voteCount}>{project.upvotes}</span>
               </div>
-            )}
-          </div>
-        ))}
+
+              {role === "alumni" && (
+                <div style={styles.actionRow}>
+                  <button style={styles.fundButton}>Provide Fund</button>
+                  <button style={styles.mentorButton}>Mentor</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -234,7 +259,6 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    boxShadow: "0 0 15px rgba(16,185,129,0.4)",
   },
 
   form: {
@@ -254,7 +278,6 @@ const styles = {
     border: "1px solid #1f3a32",
     backgroundColor: "#05110e",
     color: "white",
-    outline: "none",
   },
 
   postButton: {
@@ -313,7 +336,6 @@ const styles = {
   },
 
   upvoteButton: {
-    backgroundColor: "#064e3b",
     border: "1px solid #10b981",
     color: "#6ee7b7",
     borderRadius: "999px",
