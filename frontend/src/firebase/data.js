@@ -17,6 +17,17 @@ import { db } from "./config";
 
 // --- POSTS ---
 
+export const fetchPostById = async (postId) => {
+  const postRef = doc(db, "posts", postId);
+  const snap = await getDoc(postRef);
+
+  if (!snap.exists()) {
+    throw new Error("Post not found");
+  }
+
+  return snap.data();
+};
+
 export const savePost = async (postId, postData) => {
   const postRef = doc(db, "posts", postId);
   return setDoc(
