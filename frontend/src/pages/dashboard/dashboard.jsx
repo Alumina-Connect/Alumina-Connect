@@ -4,7 +4,7 @@ import { auth, userDetails, logout } from "../../firebase/auth";
 import { fetchPostsForDashboard, togglePostVote } from "../../firebase/data";
 import { useNavigate, useLocation } from "react-router-dom";
 import PostCard from "./PostCard";
-import { Search, Bell, Plus, LogOut, GraduationCap } from "lucide-react";
+import { Search, Bell, Plus, LogOut, GraduationCap, AlertCircle, User } from "lucide-react";
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -15,6 +15,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [profileIncomplete, setProfileIncomplete] = useState(false);
 
   const expandedPostId = location.state?.expandedPostId || null;
 
@@ -26,12 +27,63 @@ export default function Dashboard() {
     Projects: "projects",
   };
 
+  // ✅ Helper function to check if profile is complete
+  const isProfileComplete = (userData) => {
+    if (!userData) return false;
+    
+    // Critical fields that MUST be present
+    const hasBasicInfo = 
+      userData.fullName && 
+      userData.collegeName && 
+      userData.educationTrack && 
+      userData.role;
+    
+    return hasBasicInfo;
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         const userData = await userDetails(firebaseUser.uid);
-        setUser(userData);
+        
+        // ✅ Check if profile is complete
+        if (!isProfileComplete(userData)) {
+          setProfileIncomplete(true);
+          
+          // Redirect to appropriate profile page based on role
+          const role = userData?.role;
+          if (role === "student") {
+            navigate("/student-profile", { 
+              state: { 
+                userType: "student", 
+                isNewUser: false,
+                message: "Please complete your profile to access the dashboard." 
+              } 
+            });
+          } else if (role === "alumni") {
+            navigate("/alumni-profile", { 
+              state: { 
+                userType: "alumni", 
+                isNewUser: false,
+                message: "Please complete your profile to access the dashboard." 
+              } 
+            });
+          } else {
+            // No role set - redirect to signup
+            navigate("/signup", {
+              state: {
+                message: "Please select your role and complete your profile."
+              }
+            });
+          }
+          setLoading(false);
+          return;
+        }
 
+        // Add uid to userData
+        setUser({ ...userData, uid: firebaseUser.uid });
+
+        // Fetch posts only if profile is complete
         if (userData?.collegeName && userData?.educationTrack) {
           try {
             const relevantPosts = await fetchPostsForDashboard(
@@ -115,6 +167,21 @@ export default function Dashboard() {
     navigate("/login");
   };
 
+  // ✅ Handler to complete profile
+  const handleCompleteProfile = () => {
+    if (user?.role === "student") {
+      navigate("/student-profile", { 
+        state: { userType: "student", isNewUser: false } 
+      });
+    } else if (user?.role === "alumni") {
+      navigate("/alumni-profile", { 
+        state: { userType: "alumni", isNewUser: false } 
+      });
+    } else {
+      navigate("/signup");
+    }
+  };
+
   const filteredPosts = posts.filter((p) => {
     const matchesTab =
       activeTab === "All" || p.category === categoryMap[activeTab];
@@ -171,7 +238,7 @@ export default function Dashboard() {
 
           <div className="flex items-center gap-3 group cursor-pointer relative">
             <div className="w-8 h-8 rounded-full bg-brand-card flex items-center justify-center text-brand-green font-bold">
-              {user?.fullName?.[0]}
+              {user?.fullName?.[0] || "?"}
             </div>
             <div className="absolute right-0 top-full mt-2 w-32 bg-brand-card border border-brand-border rounded-lg shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all p-1">
               <button
@@ -187,18 +254,49 @@ export default function Dashboard() {
 
       {/* MAIN CONTENT */}
       <main className="max-w-4xl mx-auto px-4 py-8">
+        {/* ✅ Profile Incomplete Warning Banner (if bypassed) */}
+        {profileIncomplete && (
+          <div className="mb-6 bg-yellow-500/10 border-2 border-yellow-500/30 rounded-2xl p-6">
+            <div className="flex items-start gap-4">
+              <AlertCircle className="w-6 h-6 text-yellow-400 flex-shrink-0 mt-1" />
+              <div className="flex-1">
+                <h3 className="text-yellow-400 font-bold text-lg mb-2">
+                  Profile Incomplete
+                </h3>
+                <p className="text-yellow-100 text-sm mb-4">
+                  You need to complete your profile to access the full dashboard and connect with your community.
+                </p>
+                <button
+                  onClick={handleCompleteProfile}
+                  className="bg-yellow-400 text-brand-black px-6 py-2 rounded-full font-bold text-sm hover:bg-yellow-300 transition-colors"
+                >
+                  Complete Profile Now
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-white mb-2">
             Welcome back,{" "}
             <span className="text-brand-green">
-              {user?.fullName?.split(" ")[0]}
+              {user?.fullName?.split(" ")[0] || "User"}
             </span>
           </h1>
           <p className="text-brand-muted text-sm">
-            Viewing updates from{" "}
-            <span className="text-brand-text font-medium">
-              {user?.collegeName}
-            </span>
+            {user?.collegeName ? (
+              <>
+                Viewing updates from{" "}
+                <span className="text-brand-text font-medium">
+                  {user.collegeName}
+                </span>
+              </>
+            ) : (
+              <span className="text-yellow-400">
+                Complete your profile to see relevant updates
+              </span>
+            )}
           </p>
         </div>
 
@@ -211,12 +309,18 @@ export default function Dashboard() {
             "Higher Studies",
             "Mistakes",
             "Projects",
+            "Questions",
+            "Common Queries"
           ].map((tab) => (
             <button
               key={tab}
               onClick={() => {
                 if (tab === "Projects") {
                   navigate("/projects");
+                } else if (tab === "Questions") {
+                  navigate("/questions");
+                } else if (tab === "Common Queries") {
+                  navigate("/answers");
                 } else {
                   setActiveTab(tab);
                 }
@@ -235,11 +339,42 @@ export default function Dashboard() {
         {/* POSTS */}
         <div className="space-y-6">
           {filteredPosts.length === 0 ? (
+            // ✅ Enhanced Empty State
             <div className="bg-brand-card border border-brand-border rounded-2xl p-12 text-center">
-              <Search className="w-8 h-8 text-brand-muted mx-auto mb-4" />
-              <h3 className="text-white font-bold text-lg">
-                No posts found
-              </h3>
+              {profileIncomplete ? (
+                // Show profile completion message
+                <>
+                  <AlertCircle className="w-16 h-16 text-yellow-400 mx-auto mb-4" />
+                  <h3 className="text-white font-bold text-xl mb-3">
+                    Complete Your Profile
+                  </h3>
+                  <p className="text-brand-muted mb-6 max-w-md mx-auto">
+                    To see posts and connect with your college community, please complete your {user?.role || "profile"} profile with your college details and education track.
+                  </p>
+                  <button
+                    onClick={handleCompleteProfile}
+                    className="inline-flex items-center gap-2 bg-brand-green text-brand-black px-6 py-3 rounded-full font-bold hover:bg-emerald-400 transition-colors"
+                  >
+                    <User className="w-4 h-4" />
+                    {user?.role === "student" ? "Complete Student Profile" : 
+                     user?.role === "alumni" ? "Complete Alumni Profile" : 
+                     "Complete Profile"}
+                  </button>
+                </>
+              ) : (
+                // Show regular no posts message
+                <>
+                  <Search className="w-12 h-12 text-brand-muted mx-auto mb-4 opacity-50" />
+                  <h3 className="text-white font-bold text-lg mb-2">
+                    No posts found
+                  </h3>
+                  <p className="text-brand-muted text-sm">
+                    {searchQuery 
+                      ? `No results for "${searchQuery}". Try a different search term.`
+                      : `No ${activeTab === "All" ? "" : activeTab.toLowerCase()} posts available from your college yet.`}
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             filteredPosts.map((post) => (

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, userDetails } from "../../firebase/auth";
-import { Plus, TrendingUp, ThumbsUp, ThumbsDown, Users, IndianRupee } from "lucide-react";
+import { Plus, TrendingUp, ThumbsUp, ThumbsDown, Users, IndianRupee, Sparkles } from "lucide-react";
 import {
   createProject,
   fetchProjects,
@@ -9,6 +9,7 @@ import {
   fundProject,
   mentorProject,
 } from "../../firebase/data";
+import { checkProjectWithGemini } from "../../utils/geminiModeration";
 
 export default function ProjectPage() {
   const [user, setUser] = useState(null);
@@ -21,6 +22,7 @@ export default function ProjectPage() {
   const [description, setDescription] = useState("");
   const [fundNeeded, setFundNeeded] = useState("");
   const [tags, setTags] = useState("");
+  const [aiCheck, setAiCheck] = useState(true); // ✅ AI moderation toggle
 
   /* ---------- AUTH ---------- */
   useEffect(() => {
@@ -54,15 +56,67 @@ export default function ProjectPage() {
 
   /* ---------- POST PROJECT ---------- */
   const handlePost = async () => {
-    if (!title || !description || !fundNeeded) return;
+    if (!title || !description || !fundNeeded) {
+      alert("Please fill in all required fields.");
+      return;
+    }
+
+    const fundAmount = Number(fundNeeded);
+    if (isNaN(fundAmount) || fundAmount <= 0) {
+      alert("Please enter a valid funding amount.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
+      // ✅ AI MODERATION
+      if (aiCheck) {
+        const tagsArray = tags.split(",").map(t => t.trim()).filter(Boolean);
+        
+        const aiResult = await checkProjectWithGemini({
+          title,
+          description,
+          fundNeeded: fundAmount,
+          tags: tagsArray,
+        });
+
+        // Check if it's spam
+        if (aiResult.spam) {
+          alert(`❌ Project Rejected: ${aiResult.reason}`);
+          setIsSubmitting(false);
+          return;
+        }
+
+        // Check if it's legitimate
+        if (!aiResult.legitimate) {
+          alert(`❌ Project Rejected: ${aiResult.reason}`);
+          setIsSubmitting(false);
+          return;
+        }
+
+        // Check if funding is reasonable
+        if (!aiResult.reasonable) {
+          const proceed = confirm(
+            `⚠️ AI Warning: ${aiResult.reason}\n\nDo you still want to proceed?`
+          );
+          if (!proceed) {
+            setIsSubmitting(false);
+            return;
+          }
+        }
+
+        // Show success message if all checks passed
+        if (aiResult.legitimate && !aiResult.spam && aiResult.reasonable) {
+          console.log("✅ AI Check Passed:", aiResult.reason);
+        }
+      }
+
+      // ✅ CREATE PROJECT
       await createProject({
         studentId: user.uid,
         title,
         description,
-        fundNeeded: Number(fundNeeded),
+        fundNeeded: fundAmount,
         tags: tags.split(",").map(t => t.trim()).filter(Boolean),
         visibilityCollegeId: user.collegeId || null,
       });
@@ -73,9 +127,14 @@ export default function ProjectPage() {
       setTags("");
       setShowForm(false);
       await loadProjects();
+      alert("✅ Project posted successfully!");
     } catch (error) {
       console.error("Error creating project:", error);
-      alert("Failed to create project. Please try again.");
+      if (error.message === "AI moderation failed") {
+        alert("AI moderation service is temporarily unavailable. Please try again or disable AI check.");
+      } else {
+        alert("Failed to create project. Please try again.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -96,16 +155,13 @@ export default function ProjectPage() {
         let newUserVote = value;
 
         if (previousVote === 0) {
-          // First time voting
           if (value === 1) newUpvotes++;
           else newDownvotes++;
         } else if (previousVote === value) {
-          // Remove vote (clicking same button)
           if (value === 1) newUpvotes = Math.max(0, newUpvotes - 1);
           else newDownvotes = Math.max(0, newDownvotes - 1);
           newUserVote = 0;
         } else {
-          // Switch vote
           if (value === 1) {
             newUpvotes++;
             newDownvotes = Math.max(0, newDownvotes - 1);
@@ -222,24 +278,28 @@ export default function ProjectPage() {
           
           <input
             style={styles.input}
-            placeholder="Project title"
+            placeholder="Project title *"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            required
           />
 
           <textarea
-            style={{ ...styles.input, height: "100px" }}
-            placeholder="Project description and goals..."
+            style={{ ...styles.input, height: "120px", resize: "vertical" }}
+            placeholder="Project description and goals... *"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            required
           />
 
           <input
             style={styles.input}
             type="number"
-            placeholder="Funds needed (₹)"
+            placeholder="Funds needed (₹) *"
             value={fundNeeded}
             onChange={(e) => setFundNeeded(e.target.value)}
+            min="0"
+            required
           />
 
           <input
@@ -249,12 +309,33 @@ export default function ProjectPage() {
             onChange={(e) => setTags(e.target.value)}
           />
 
+          {/* ✅ AI CHECK TOGGLE */}
+          <div style={styles.aiCheckContainer}>
+            <label style={styles.aiCheckLabel}>
+              <input
+                type="checkbox"
+                checked={aiCheck}
+                onChange={(e) => setAiCheck(e.target.checked)}
+                style={styles.checkbox}
+              />
+              <Sparkles size={14} style={{ marginLeft: "8px", marginRight: "6px" }} />
+              <span>AI Project Validation (Recommended)</span>
+            </label>
+            <p style={styles.aiCheckHint}>
+              Ensures your project is legitimate and has reasonable funding requirements
+            </p>
+          </div>
+
           <button 
-            style={styles.postButton} 
+            style={{
+              ...styles.postButton,
+              opacity: isSubmitting ? 0.6 : 1,
+              cursor: isSubmitting ? "not-allowed" : "pointer"
+            }}
             onClick={handlePost}
             disabled={isSubmitting}
           >
-            {isSubmitting ? "Posting..." : "Post Project"}
+            {isSubmitting ? "Validating & Posting..." : "Post Project"}
           </button>
         </div>
       )}
@@ -469,6 +550,38 @@ const styles = {
     backgroundColor: "#05110e",
     color: "white",
     fontSize: "14px",
+  },
+
+  // ✅ NEW: AI Check Styles
+  aiCheckContainer: {
+    marginBottom: "16px",
+    padding: "12px",
+    backgroundColor: "#064e3b",
+    borderRadius: "10px",
+    border: "1px solid #10b981",
+  },
+
+  aiCheckLabel: {
+    display: "flex",
+    alignItems: "center",
+    fontSize: "13px",
+    color: "#6ee7b7",
+    fontWeight: "600",
+    cursor: "pointer",
+  },
+
+  checkbox: {
+    width: "16px",
+    height: "16px",
+    accentColor: "#10b981",
+    cursor: "pointer",
+  },
+
+  aiCheckHint: {
+    fontSize: "11px",
+    color: "#9ca3af",
+    marginTop: "6px",
+    marginLeft: "24px",
   },
 
   postButton: {

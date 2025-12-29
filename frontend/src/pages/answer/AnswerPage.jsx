@@ -1,4 +1,3 @@
-// AnswersPage.jsx
 import React, { useEffect, useState } from "react";
 import {
   fetchAnsweredQuestions,
@@ -14,7 +13,6 @@ export default function AnswersPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Get current user
     const unsubscribe = auth.onAuthStateChanged(async (firebaseUser) => {
       if (firebaseUser) {
         const userData = await userDetails(firebaseUser.uid);
@@ -37,33 +35,30 @@ export default function AnswersPage() {
   }, [currentUser]);
 
   async function load() {
-  if (!currentUser) return;
-  
-  try {
-    setLoading(true);
-    const questions = await fetchAnsweredQuestions(currentUser?.collegeId, currentUser?.uid);
+    if (!currentUser) return;
     
-    // Fetch answers for each question
-    const withAnswers = await Promise.all(
-      questions.map(async (q) => {
-        const answers = await fetchAnswersForQuestion(q.id, currentUser?.uid);
-        return { ...q, answers };
-      })
-    );
-    
-    setItems(withAnswers);
-  } catch (error) {
-    console.error("Error loading answered questions:", error);
-  } finally {
-    setLoading(false);
+    try {
+      setLoading(true);
+      const questions = await fetchAnsweredQuestions(currentUser?.collegeId, currentUser?.uid);
+      
+      const withAnswers = await Promise.all(
+        questions.map(async (q) => {
+          const answers = await fetchAnswersForQuestion(q.id, currentUser?.uid);
+          return { ...q, answers };
+        })
+      );
+      
+      setItems(withAnswers);
+    } catch (error) {
+      console.error("Error loading answered questions:", error);
+    } finally {
+      setLoading(false);
+    }
   }
-}
-
 
   async function handleVoteQuestion(questionId, value) {
     if (!currentUser) return;
 
-    // Optimistic UI update
     setItems((prev) =>
       prev.map((q) => {
         if (q.id !== questionId) return q;
@@ -71,19 +66,16 @@ export default function AnswersPage() {
         const previousVote = q.userVote || 0;
         let newUpvotes = q.upvoteCount || 0;
         let newDownvotes = q.downvoteCount || 0;
+        let newUserVote = value;
 
-        // Calculate new vote counts based on the logic
         if (previousVote === 0) {
-          // First time voting
           if (value === 1) newUpvotes++;
           else newDownvotes++;
         } else if (previousVote === value) {
-          // Remove vote (clicking same button)
           if (value === 1) newUpvotes--;
           else newDownvotes--;
-          value = 0; // Reset to no vote
+          newUserVote = 0;
         } else {
-          // Switch vote
           if (value === 1) {
             newUpvotes++;
             newDownvotes--;
@@ -97,17 +89,15 @@ export default function AnswersPage() {
           ...q,
           upvoteCount: newUpvotes,
           downvoteCount: newDownvotes,
-          userVote: value,
+          userVote: newUserVote,
         };
       })
     );
 
-    // Update in Firestore
     try {
       await toggleVote(["questions", questionId], currentUser.uid, value);
     } catch (error) {
       console.error("Error voting on question:", error);
-      // Reload to sync with server state
       await load();
     }
   }
@@ -115,7 +105,6 @@ export default function AnswersPage() {
   async function handleVoteAnswer(questionId, answerId, value) {
     if (!currentUser) return;
 
-    // Optimistic UI update
     setItems((prev) =>
       prev.map((q) => {
         if (q.id !== questionId) return q;
@@ -128,6 +117,7 @@ export default function AnswersPage() {
             const previousVote = a.userVote || 0;
             let newUpvotes = a.upvoteCount || 0;
             let newDownvotes = a.downvoteCount || 0;
+            let newUserVote = value;
 
             if (previousVote === 0) {
               if (value === 1) newUpvotes++;
@@ -135,7 +125,7 @@ export default function AnswersPage() {
             } else if (previousVote === value) {
               if (value === 1) newUpvotes--;
               else newDownvotes--;
-              value = 0;
+              newUserVote = 0;
             } else {
               if (value === 1) {
                 newUpvotes++;
@@ -150,14 +140,13 @@ export default function AnswersPage() {
               ...a,
               upvoteCount: newUpvotes,
               downvoteCount: newDownvotes,
-              userVote: value,
+              userVote: newUserVote,
             };
           }),
         };
       })
     );
 
-    // Update in Firestore
     try {
       await toggleVote(
         ["questions", questionId, "answers", answerId],

@@ -326,12 +326,14 @@ export const fetchOpenQuestions = async (collegeId = null, userId = null) => {
       questionsRef,
       where("status", "==", "open"),
       where("visibilityCollegeId", "==", collegeId),
+      orderBy("upvoteCount", "desc"), // ✅ Changed
       orderBy("createdAt", "desc")
     );
   } else {
     q = query(
       questionsRef,
       where("status", "==", "open"),
+      orderBy("upvoteCount", "desc"), // ✅ Changed
       orderBy("createdAt", "desc")
     );
   }
@@ -339,7 +341,6 @@ export const fetchOpenQuestions = async (collegeId = null, userId = null) => {
   const snapshot = await getDocs(q);
   const questions = [];
   
-  // Get current user if not provided
   const uid = userId || auth.currentUser?.uid;
   
   for (const docSnap of snapshot.docs) {
@@ -648,115 +649,3 @@ export const fetchProjectFundings = async (projectId) => {
   }));
 };
 
-
-
-
-
-//Hey! it's Ritesh, i have commented this out for now and using alternates
-
-
-// // create new question (student)
-// export async function createQuestion({ authorId, title, body, tags }) {
-//   const questionsRef = collection(db, "questions");
-//   await addDoc(questionsRef, {
-//     authorId,
-//     title,
-//     body,
-//     tags,
-//     status: "open",
-//     createdAt: new Date(),
-//     updatedAt: null,
-//     upvoteCount: 0,
-//     downvoteCount: 0,
-//     answerCount: 0,
-//   });
-// }
-
-// // load all open questions
-// export async function fetchOpenQuestions() {
-//   const questionsRef = collection(db, "questions");
-//   const q = query(
-//     questionsRef,
-//     where("status", "==", "open"),
-//     orderBy("createdAt", "desc")
-//   );
-//   const snap = await getDocs(q);
-//   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-// }
-
-// // load answered questions for Answers page
-// export async function fetchAnsweredQuestions() {
-//   const questionsRef = collection(db, "questions");
-//   const q = query(
-//     questionsRef,
-//     where("status", "==", "answered"),
-//     orderBy("createdAt", "desc")
-//   );
-//   const snap = await getDocs(q);
-//   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-// }
-
-// // add answer (alumni)
-// export async function addAnswer({ questionId, authorId, text, isAccepted }) {
-//   const answersRef = collection(db, "questions", questionId, "answers");
-//   const answerDoc = await addDoc(answersRef, {
-//     authorId,
-//     text,
-//     createdAt: new Date(),
-//     updatedAt: null,
-//     isAccepted: !!isAccepted,
-//     upvoteCount: 0,
-//     downvoteCount: 0,
-//   });
-
-//   const questionRef = doc(db, "questions", questionId);
-//   await updateDoc(questionRef, {
-//     answerCount: increment(1),
-//     status: "answered",
-//   });
-
-//   // optional: store accepted answer id on question
-//   if (isAccepted) {
-//     await updateDoc(questionRef, { acceptedAnswerId: answerDoc.id });
-//   }
-// }
-
-// // generic vote helper on a question or answer
-
-  // export async function voteOnItem({ collectionPath, userId, value }) {
-  //   const itemRef = doc(db, ...collectionPath);
-  //   const votesDocRef = doc(
-  //     collection(db, ...collectionPath, "votes"),
-  //     userId
-  //   );
-
-  //   const existing = await getDoc(votesDocRef);
-
-  //   if (!existing.exists()) {
-  //     // first‑time vote
-  //     await setDoc(votesDocRef, {
-  //       userId,
-  //       value,
-  //       createdAt: new Date(),
-  //     });
-  //     const field = value === 1 ? "upvoteCount" : "downvoteCount";
-  //     await updateDoc(itemRef, { [field]: increment(1) });
-  //   } else {
-  //     const prev = existing.data().value;
-  //     if (prev === value) {
-  //       // remove vote
-  //       await updateDoc(votesDocRef, { value: 0 });
-  //       const field = value === 1 ? "upvoteCount" : "downvoteCount";
-  //       await updateDoc(itemRef, { [field]: increment(-1) });
-  //     } else {
-  //       // switch up ↔ down
-  //       const oldField = prev === 1 ? "upvoteCount" : "downvoteCount";
-  //       const newField = value === 1 ? "upvoteCount" : "downvoteCount";
-  //       await updateDoc(votesDocRef, { value });
-  //       await updateDoc(itemRef, {
-  //         [oldField]: increment(-1),
-  //         [newField]: increment(1),
-  //       });
-  //     }
-  //   }
-  // }

@@ -5,7 +5,12 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAddressBook } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle, faGithub } from "@fortawesome/free-brands-svg-icons";
 
-import { loginWithEmail, signInWithGoogle, signInWithGithub } from "../../firebase/auth";
+import { 
+  loginWithEmail, 
+  signInWithGoogle, 
+  signInWithGithub, 
+  checkUserProfileExists 
+} from "../../firebase/auth";
 
 const LoginPage = () => {
   const navigate = useNavigate();
@@ -51,7 +56,18 @@ const LoginPage = () => {
 
       const user = result.user;
       console.log(`${provider} Login Successful:`, user);
-      navigate("/dashboard");
+
+      // ✅ Check if user profile exists in Firestore
+      const profileExists = await checkUserProfileExists(user.uid);
+
+      if (profileExists) {
+        // Existing user → Dashboard
+        navigate("/dashboard");
+      } else {
+        // New user → Redirect to Signup to choose role
+        alert("Please complete your profile by selecting Student or Alumni role.");
+        navigate("/signup");
+      }
       
     } catch (error) {
       console.error(`${provider} Login Error:`, error);

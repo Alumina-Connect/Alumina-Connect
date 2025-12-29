@@ -68,3 +68,211 @@ service cloud.firestore {
   }
 }
 
+
+
+
+
+
+
+
+
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ============================================
+    // HELPER FUNCTIONS
+    // ============================================
+
+    // Everyone must be logged in
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Get current user's role document
+    function isStudent() {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == "student";
+    }
+
+    function isAlumni() {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/userRoles/$(request.auth.uid)).data.role == "alumni";
+    }
+
+    // Check if current user owns a resource
+    function isOwner(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // Validate vote value is 1 or -1
+    function isValidVote() {
+      return request.resource.data.value in [1, -1, 0]; // 0 for removing vote
+    }
+
+    // Helper to check if only answer-related fields are being updated
+    function onlyUpdatingAnswerFields() {
+      let allowedFields = ['answerCount', 'status', 'updatedAt', 'acceptedAnswerId'];
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedFields);
+    }
+    
+    // Helper to check if only project-related fields are being updated
+    function onlyUpdatingProjectFields() {
+      let allowedFields = ['totalFunded', 'fundingStatus', 'mentorshipStatus', 'mentorId', 'mentorName', 'updatedAt', 'upvoteCount', 'downvoteCount'];
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedFields);
+    }
+
+
+    // ============================================
+    // USER ROLES COLLECTION
+    // ============================================
+    
+    // userRoles: user can read/write ONLY their own role doc
+    match /userRoles/{uid} {
+      allow read, write: if isSignedIn() && uid == request.auth.uid;
+    }
+
+    // ============================================
+    // POSTS COLLECTION (unchanged)
+    // ============================================
+    
+    // posts: anyone signed in can read; only students & alumni can create;
+    // author can update/delete their own post
+    match /posts/{postId} {
+      allow read: if true;
+
+      allow create: if isStudent() || isAlumni();
+
+      allow update, delete: if isSignedIn()
+        && request.auth.uid == resource.data.authorId;
+    }
+
+    // ============================================
+    // COMMENTS COLLECTION (unchanged)
+    // ============================================
+    
+    // comments: signed‑in users can create; author can update/delete;
+    // all users can read approved comments
+    match /comments/{commentId} {
+      allow read: if resource.data.approved == true || isSignedIn();
+
+      allow create: if isSignedIn();
+
+      allow update, delete: if isSignedIn()
+        && request.auth.uid == resource.data.authorId;
+    }
+    
+
+  // ============================================
+  // PROJECTS COLLECTION
+  // ============================================
+
+  match /projects/{projectId} {
+    // Anyone signed in can read projects
+    allow read: if isSignedIn();
+
+    // Only students can create projects
+    allow create: if isStudent()
+                  && request.resource.data.studentId == request.auth.uid
+                  && request.resource.data.keys().hasAll(['studentId', 'title', 'description', 'fundNeeded', 'createdAt'])
+                  && request.resource.data.upvoteCount == 0
+                  && request.resource.data.downvoteCount == 0
+                  && request.resource.data.totalFunded == 0;
+
+    // Project owner can update their own project
+    // Alumni can update funding/mentorship fields
+    allow update: if isOwner(resource.data.studentId)
+                  || (isAlumni() && onlyUpdatingProjectFields());
+
+    // Project owner can delete
+    allow delete: if isOwner(resource.data.studentId);
+
+    // ============================================
+    // PROJECT VOTES SUBCOLLECTION
+    // ============================================
+
+    match /votes/{voteUserId} {
+      allow read: if isSignedIn();
+      allow create, update: if isOwner(voteUserId) && isValidVote();
+      allow delete: if isOwner(voteUserId);
+    }
+
+    // ============================================
+    // PROJECT FUNDINGS SUBCOLLECTION
+    // ============================================
+
+    match /fundings/{fundingId} {
+      allow read: if isSignedIn();
+      allow create: if isAlumni() && request.resource.data.alumniId == request.auth.uid;
+    }
+  }
+
+    // ============================================
+    // QUESTIONS COLLECTION (Student doubts)
+    // ============================================
+    
+    match /questions/{questionId} {
+      // Anyone signed in can read questions
+      allow read: if isSignedIn();
+      
+      // Only students can create questions
+      allow create: if isStudent()
+                    && request.resource.data.authorId == request.auth.uid
+                    && request.resource.data.keys().hasAll(['authorId', 'title', 'body', 'tags', 'status', 'createdAt'])
+                    && request.resource.data.status == 'open'
+                    && request.resource.data.upvoteCount == 0
+                    && request.resource.data.downvoteCount == 0
+                    && request.resource.data.answerCount == 0;
+      
+      // Question author can update their own question
+      // Alumni can update answerCount/status when adding answer
+      allow update: if isOwner(resource.data.authorId)
+                    || (isAlumni() && onlyUpdatingAnswerFields());
+      
+      // Question author can delete
+      allow delete: if isOwner(resource.data.authorId);
+      
+      // ============================================
+      // QUESTION VOTES SUBCOLLECTION
+      // ============================================
+      
+      match /votes/{voteUserId} {
+        allow read: if isSignedIn();
+        allow create, update: if isOwner(voteUserId) && isValidVote();
+        allow delete: if isOwner(voteUserId);
+      }
+      
+      // ============================================
+      // QUESTION ANSWERS SUBCOLLECTION
+      // ============================================
+      
+      match /answers/{answerId} {
+        // Anyone signed in can read answers
+        allow read: if isSignedIn();
+        
+        // Only alumni can create answers
+        allow create: if isAlumni()
+                      && request.resource.data.authorId == request.auth.uid
+                      && request.resource.data.keys().hasAll(['authorId', 'text', 'createdAt'])
+                      && request.resource.data.upvoteCount == 0
+                      && request.resource.data.downvoteCount == 0;
+        
+        // Answer author can update their own answer
+        // Question author can mark answer as accepted
+        allow update: if isOwner(resource.data.authorId)
+                      || isOwner(get(/databases/$(database)/documents/questions/$(questionId)).data.authorId);
+        
+        // Answer author can delete
+        allow delete: if isOwner(resource.data.authorId);
+        
+        // Answer votes subcollection
+        match /votes/{voteUserId} {
+          allow read: if isSignedIn();
+          allow create, update: if isOwner(voteUserId) && isValidVote();
+          allow delete: if isOwner(voteUserId);
+        }
+      }
+    }
+  }
+}

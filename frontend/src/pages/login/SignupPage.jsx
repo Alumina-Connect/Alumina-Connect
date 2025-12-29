@@ -5,7 +5,13 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAddressBook } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle, faGithub } from "@fortawesome/free-brands-svg-icons";
 
-import { signupWithEmail, signInWithGoogle, signInWithGithub, saveUserProfile } from "../../firebase/auth";
+import { 
+  signupWithEmail, 
+  signInWithGoogle, 
+  signInWithGithub, 
+  saveUserProfile,
+  checkUserProfileExists 
+} from "../../firebase/auth";
 
 const SignupPage = () => {
   const navigate = useNavigate();
@@ -56,26 +62,35 @@ const SignupPage = () => {
       }
 
       const user = result.user;
-      
-      // Save user role (this can be enhanced to check if user already exists)
-      await saveUserProfile(user.uid, {
-        role: userType,
-        email: user.email,
-        fullName: user.displayName || "",
-        photoURL: user.photoURL || "",
-      });
+      console.log(`${provider} OAuth Successful:`, user);
 
-      console.log(`${provider} Signup Successful:`, user);
+      // ✅ Check if user already has a profile
+      const profileExists = await checkUserProfileExists(user.uid);
 
-      // Route to profile page based on user type
-      if (userType === "student") {
-        navigate("/student-profile", { state: { userType, isNewUser: true } });
+      if (profileExists) {
+        // Existing user → Dashboard
+        alert("Welcome back! You already have an account.");
+        navigate("/dashboard");
       } else {
-        navigate("/alumni-profile", { state: { userType, isNewUser: true } });
+        // ✅ New user → Save basic profile and go to detailed profile page
+        await saveUserProfile(user.uid, {
+          role: userType,
+          email: user.email,
+          fullName: user.displayName || "",
+          photoURL: user.photoURL || "",
+          uid: user.uid,
+        });
+
+        // Route to profile completion page
+        if (userType === "student") {
+          navigate("/student-profile", { state: { userType, isNewUser: true } });
+        } else {
+          navigate("/alumni-profile", { state: { userType, isNewUser: true } });
+        }
       }
       
     } catch (error) {
-      console.error(`${provider} Signup Error:`, error);
+      console.error(`${provider} OAuth Error:`, error);
       
       if (error.code === "auth/popup-closed-by-user") {
         alert("Signup cancelled. Please try again.");
@@ -133,6 +148,7 @@ const SignupPage = () => {
           {/* ROLE SWITCH */}
           <div className="flex p-1 bg-white/5 border border-white/10 rounded-2xl mb-6">
             <button
+              type="button"
               onClick={() => setUserType("student")}
               className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold transition-all ${
                 userType === "student" ? "bg-green-400 text-[#05110e]" : "text-slate-400 hover:text-white"
@@ -141,6 +157,7 @@ const SignupPage = () => {
               <GraduationCap size={18} /> Student
             </button>
             <button
+              type="button"
               onClick={() => setUserType("alumni")}
               className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold transition-all ${
                 userType === "alumni" ? "bg-green-400 text-[#05110e]" : "text-slate-400 hover:text-white"

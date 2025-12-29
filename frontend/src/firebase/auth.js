@@ -26,7 +26,7 @@ export const loginWithEmail = (email, password) =>
 // Google OAuth Provider
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
-  prompt: 'select_account' // Forces account selection every time
+  prompt: 'select_account'
 });
 
 export const signInWithGoogle = () => {
@@ -52,6 +52,18 @@ export const saveUserProfile = async (uid, profileData) => {
   }, { merge: true });
 };
 
+// ✅ NEW: Check if user profile exists in Firestore
+export const checkUserProfileExists = async (uid) => {
+  try {
+    const userRef = doc(db, "userRoles", uid);
+    const userSnap = await getDoc(userRef);
+    return userSnap.exists();
+  } catch (error) {
+    console.error("Error checking user profile:", error);
+    return false;
+  }
+};
+
 export const logout = () => signOut(auth);
 
 export const getCurrentUser = () => {
@@ -61,5 +73,5 @@ export const getCurrentUser = () => {
 export const userDetails = async (uid) => {
   const userRef = doc(db, "userRoles", uid);
   const userSnap = await getDoc(userRef);
-  return userSnap.data();
+  return userSnap.exists() ? userSnap.data() : null;
 };

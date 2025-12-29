@@ -1,4 +1,3 @@
-// QuestionsPage.jsx
 import React, { useEffect, useState } from "react";
 import {
   createQuestion,
@@ -13,8 +12,10 @@ import {
   MessageCircle, 
   Send,
   HelpCircle,
-  User
+  User,
+  Sparkles
 } from "lucide-react";
+import { checkQuestionWithGemini, checkAnswerWithGemini } from "../../utils/geminiModeration";
 
 export default function QuestionsPage() {
   const [questions, setQuestions] = useState([]);
@@ -23,6 +24,7 @@ export default function QuestionsPage() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [aiCheck, setAiCheck] = useState(true);
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(async (firebaseUser) => {
@@ -48,15 +50,14 @@ export default function QuestionsPage() {
     }
   }, [user]);
 
-async function loadQuestions() {
-  try {
-    const data = await fetchOpenQuestions(user?.collegeId, user?.uid);
-    setQuestions(data);
-  } catch (error) {
-    console.error("Error loading questions:", error);
+  async function loadQuestions() {
+    try {
+      const data = await fetchOpenQuestions(user?.collegeId, user?.uid);
+      setQuestions(data);
+    } catch (error) {
+      console.error("Error loading questions:", error);
+    }
   }
-}
-
 
   async function handleAsk(e) {
     e.preventDefault();
@@ -65,6 +66,45 @@ async function loadQuestions() {
 
     setIsSubmitting(true);
     try {
+      // AI MODERATION
+      if (aiCheck) {
+        let aiResult;
+        try {
+          aiResult = await checkQuestionWithGemini({
+            title: newTitle,
+            body: newBody
+          });
+        } catch (aiError) {
+          if (aiError.message === "QUOTA_EXCEEDED") {
+            const proceed = confirm(
+              "⚠️ AI Moderation Unavailable\n\nYour question will be posted with basic validation only.\n\nContinue?"
+            );
+            if (!proceed) {
+              setIsSubmitting(false);
+              return;
+            }
+            aiResult = {
+              legitimate: newTitle.length >= 5,
+              spam: false
+            };
+          } else {
+            throw aiError;
+          }
+        }
+
+        if (aiResult.spam) {
+          alert(`❌ Question Rejected: ${aiResult.reason}`);
+          setIsSubmitting(false);
+          return;
+        }
+
+        if (!aiResult.legitimate) {
+          alert(`❌ Question Rejected: ${aiResult.reason}`);
+          setIsSubmitting(false);
+          return;
+        }
+      }
+
       await createQuestion({
         authorId: user.uid,
         title: newTitle,
@@ -76,6 +116,7 @@ async function loadQuestions() {
       setNewTitle("");
       setNewBody("");
       await loadQuestions();
+      alert("✅ Question posted successfully!");
     } catch (error) {
       console.error("Error creating question:", error);
       alert("Failed to create question. Please try again.");
@@ -93,7 +134,7 @@ async function loadQuestions() {
         questionId,
         authorId: user.uid,
         text,
-        isAccepted: true, // Don't auto-accept, let student accept it //changing it to true for now!
+        isAccepted: true,
       });
       await loadQuestions();
     } catch (error) {
@@ -116,16 +157,13 @@ async function loadQuestions() {
         let newUserVote = value;
 
         if (previousVote === 0) {
-          // First time voting
           if (value === 1) newUpvotes++;
           else newDownvotes++;
         } else if (previousVote === value) {
-          // Remove vote (clicking same button)
           if (value === 1) newUpvotes--;
           else newDownvotes--;
           newUserVote = 0;
         } else {
-          // Switch vote
           if (value === 1) {
             newUpvotes++;
             newDownvotes--;
@@ -144,12 +182,11 @@ async function loadQuestions() {
       })
     );
 
-    // Update in Firestore
     try {
       await toggleVote(["questions", questionId], user.uid, value);
     } catch (error) {
       console.error("Error voting on question:", error);
-      await loadQuestions(); // Reload on error
+      await loadQuestions();
     }
   }
 
@@ -221,6 +258,21 @@ async function loadQuestions() {
                   className="w-full bg-brand-dark border border-brand-border rounded-xl p-4 text-white placeholder-brand-muted/50 focus:border-brand-green focus:outline-none resize-none transition-colors"
                   rows="4"
                 />
+              </div>
+
+              {/* AI CHECK TOGGLE */}
+              <div className="flex items-center gap-2 p-3 bg-brand-green/10 rounded-xl border border-brand-green/20">
+                <input
+                  type="checkbox"
+                  id="aiCheckQuestion"
+                  checked={aiCheck}
+                  onChange={(e) => setAiCheck(e.target.checked)}
+                  className="w-4 h-4 accent-brand-green cursor-pointer"
+                />
+                <label htmlFor="aiCheckQuestion" className="flex items-center gap-2 text-sm text-brand-green cursor-pointer">
+                  <Sparkles className="w-4 h-4" />
+                  <span>AI Quality Check (Recommended)</span>
+                </label>
               </div>
 
               <button
@@ -341,6 +393,7 @@ function QuestionCard({ question, user, onVote, onAnswer }) {
             </button>
           ) : (
             <AnswerBox
+              question={question}
               onSubmit={(text) => {
                 onAnswer(question.id, text);
                 setShowAnswerBox(false);
@@ -355,9 +408,10 @@ function QuestionCard({ question, user, onVote, onAnswer }) {
 }
 
 // Answer Box Component
-function AnswerBox({ onSubmit, onCancel }) {
+function AnswerBox({ question, onSubmit, onCancel }) {
   const [text, setText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [aiCheck, setAiCheck] = useState(true);
 
   async function handle(e) {
     e.preventDefault();
@@ -365,10 +419,62 @@ function AnswerBox({ onSubmit, onCancel }) {
 
     setIsSubmitting(true);
     try {
+      // AI MODERATION
+      if (aiCheck) {
+        let aiResult;
+        try {
+          aiResult = await checkAnswerWithGemini({
+            questionTitle: question.title,
+            questionBody: question.body,
+            answerText: text
+          });
+        } catch (aiError) {
+          if (aiError.message === "QUOTA_EXCEEDED") {
+            const proceed = confirm(
+              "⚠️ AI Moderation Unavailable\n\nYour answer will be posted with basic validation only.\n\nContinue?"
+            );
+            if (!proceed) {
+              setIsSubmitting(false);
+              return;
+            }
+            aiResult = {
+              relevant: true,
+              spam: false,
+              helpful: text.length >= 20
+            };
+          } else {
+            throw aiError;
+          }
+        }
+
+        if (aiResult.spam) {
+          alert(`❌ Answer Rejected: ${aiResult.reason}`);
+          setIsSubmitting(false);
+          return;
+        }
+
+        if (!aiResult.relevant) {
+          alert(`❌ Answer Rejected: ${aiResult.reason}`);
+          setIsSubmitting(false);
+          return;
+        }
+
+        if (!aiResult.helpful) {
+          const proceed = confirm(
+            `⚠️ AI Warning: ${aiResult.reason}\n\nDo you still want to post this answer?`
+          );
+          if (!proceed) {
+            setIsSubmitting(false);
+            return;
+          }
+        }
+      }
+
       await onSubmit(text);
       setText("");
     } catch (error) {
       console.error("Error submitting answer:", error);
+      alert("Failed to post answer. Try disabling AI check if the issue persists.");
     } finally {
       setIsSubmitting(false);
     }
@@ -384,6 +490,22 @@ function AnswerBox({ onSubmit, onCancel }) {
         rows="4"
         autoFocus
       />
+      
+      {/* AI CHECK TOGGLE */}
+      <div className="flex items-center gap-2 p-2 bg-brand-green/10 rounded-lg">
+        <input
+          type="checkbox"
+          id="aiCheckAnswer"
+          checked={aiCheck}
+          onChange={(e) => setAiCheck(e.target.checked)}
+          className="w-4 h-4 accent-brand-green cursor-pointer"
+        />
+        <label htmlFor="aiCheckAnswer" className="flex items-center gap-2 text-xs text-brand-green cursor-pointer">
+          <Sparkles className="w-3 h-3" />
+          <span>AI Relevance Check</span>
+        </label>
+      </div>
+
       <div className="flex gap-3">
         <button
           type="submit"
