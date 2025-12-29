@@ -3,11 +3,13 @@ import { savePost } from "../../firebase/data";
 import { auth, userDetails } from "../../firebase/auth";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, PenLine } from "lucide-react";
+import { checkPostWithGemini } from "../../utils/geminiModeration";
 
 export default function CreatePost() {
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState(null);
+  const [aiCheck, setAiCheck] = useState(true);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -46,37 +48,60 @@ export default function CreatePost() {
     e.preventDefault();
     if (!currentUser) return;
 
-    const postId = crypto.randomUUID();
-
-    const postPayload = {
-      postId,
-      authorId: currentUser.uid,
-      authorRole: currentUser.role,
-      authorName: currentUser.fullName,
-      authorCollege: currentUser.collegeName,
-      educationTrack: currentUser.educationTrack || null,
-      title: formData.title,
-      content: formData.content,
-      category: formData.category,
-      tags: formData.tags
-        .split(",")
-        .map((t) => t.trim())
-        .filter(Boolean),
-      upvotes: 0,
-      downvotes: 0,
-      commentCount: 0,
-      approved: true,
-      flagged: false,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    if (!formData.title.trim() || !formData.content.trim()) {
+      alert("Title and content are required");
+      return;
+    }
 
     try {
+      // AI MODERATION
+      if (aiCheck) {
+        const aiResult = await checkPostWithGemini({
+          title: formData.title,
+          content: formData.content,
+          category: formData.category,
+          tags: formData.tags
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean),
+        });
+
+        if (aiResult.spam || !aiResult.allowed) {
+          alert(aiResult.reason || "Post rejected by AI moderation");
+          return;
+        }
+      }
+
+      const postId = crypto.randomUUID();
+
+      const postPayload = {
+        postId,
+        authorId: currentUser.uid,
+        authorRole: currentUser.role,
+        authorName: currentUser.fullName,
+        authorCollege: currentUser.collegeName,
+        educationTrack: currentUser.educationTrack || null,
+        title: formData.title,
+        content: formData.content,
+        category: formData.category,
+        tags: formData.tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        upvotes: 0,
+        downvotes: 0,
+        commentCount: 0,
+        approved: true,
+        flagged: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
       await savePost(postId, postPayload);
       navigate("/dashboard");
     } catch (error) {
       console.error(error);
-      alert("Failed to create post");
+      alert("Failed to create post (AI error)");
     }
   };
 
@@ -188,6 +213,21 @@ export default function CreatePost() {
                 value={formData.tags}
                 onChange={handleChange}
               />
+            </div>
+            <div className="flex items-center gap-2 mb-2">
+              <input
+                type="checkbox"
+                checked={aiCheck}
+                onChange={(e) => setAiCheck(e.target.checked)}
+                className="accent-brand-green"
+                id="aiPostCheck"
+              />
+              <label
+                htmlFor="aiPostCheck"
+                className="text-xs text-brand-muted flex items-center gap-1"
+              >
+                <PenLine size={12} /> AI content quality check
+              </label>
             </div>
 
             <button
